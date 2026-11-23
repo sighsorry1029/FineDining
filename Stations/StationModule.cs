@@ -129,6 +129,7 @@ internal static class StationModule
                 new AcceptableValueRange<float>(1f, 10f)));
 
         _initialized = true;
+        CraftFromCompatibility.Initialize();
         AzuCraftyBoxesCompatibility.Initialize();
         ValheimCuisineCompatibility.Initialize();
     }
@@ -197,6 +198,7 @@ internal static class StationModule
             OnFermenterBonusExcludedPrefabsChanged;
         StationHintUi.Shutdown();
         StationInputResolver.Reset();
+        CraftFromCompatibility.Shutdown();
         AzuCraftyBoxesCompatibility.Shutdown();
         ValheimCuisineCompatibility.Shutdown();
         FermenterEnvironmentSpeedSystem.ResetRuntime();

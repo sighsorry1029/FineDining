@@ -20,6 +20,9 @@ namespace FineDining;
     AzuCraftyBoxesCompatibility.PluginGuid,
     BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(
+    CraftFromCompatibility.PluginGuid,
+    BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(
     ValheimCuisineCompatibility.PluginGuid,
     BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("expand_world_data", BepInDependency.DependencyFlags.SoftDependency)]

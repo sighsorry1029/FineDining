@@ -94,13 +94,7 @@ internal sealed class StationHintUi : MonoBehaviour
 
     internal static void Show(IReadOnlyList<StationHintCandidate> candidates)
     {
-        if (candidates.Count == 0)
-        {
-            return;
-        }
-
-        EnsureCreated();
-        _instance?.ShowGroups(Array.Empty<StationHintCandidate>(), candidates);
+        ShowCookingStation(Array.Empty<StationHintCandidate>(), candidates);
     }
 
     internal static void ShowCookingStation(
@@ -109,11 +103,32 @@ internal sealed class StationHintUi : MonoBehaviour
     {
         if (progressCandidates.Count == 0 && inputCandidates.Count == 0)
         {
+            Hide();
             return;
         }
 
-        EnsureCreated();
-        _instance?.ShowGroups(progressCandidates, inputCandidates);
+        try
+        {
+            EnsureCreated();
+            _instance?.ShowGroups(progressCandidates, inputCandidates);
+        }
+        catch (Exception exception)
+        {
+            // Remove partial UI before retrying. Supported modes retain their
+            // ownership contract so another mod cannot add a duplicate grid.
+            HandleRenderFailure(exception);
+        }
+    }
+
+    internal static void Hide()
+    {
+        if (_instance == null)
+        {
+            return;
+        }
+
+        _instance._lastShowFrame = -100;
+        _instance._root?.SetActive(false);
     }
 
     private void Create(Hud hud, GameObject elementPrefab)
@@ -244,13 +259,32 @@ internal sealed class StationHintUi : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_lastShowFrame == Time.frameCount)
+        try
         {
-            LayoutBelowHoverText();
-            return;
-        }
+            if (_lastShowFrame == Time.frameCount)
+            {
+                LayoutBelowHoverText();
+                return;
+            }
 
-        _root?.SetActive(false);
+            _root?.SetActive(false);
+        }
+        catch (Exception exception)
+        {
+            HandleRenderFailure(exception);
+        }
+    }
+
+    internal static void HandleRenderFailure(Exception exception)
+    {
+        bool logged = _loggedCreationFailure;
+        Shutdown();
+        _loggedCreationFailure = true;
+        _nextCreationAttemptTime = Time.unscaledTime + 1f;
+        if (!logged)
+        {
+            FineDiningPlugin.Log.LogWarning($"Could not show station hover UI: {exception.Message}");
+        }
     }
 
     private void LayoutBelowHoverText()
@@ -315,11 +349,13 @@ internal sealed class StationHintUi : MonoBehaviour
 
     private sealed class Element
     {
+        private StationHintCandidate? _candidate;
         private readonly GameObject _go;
         private readonly Image _icon;
         private readonly TMP_Text _label;
         private readonly TMP_Text _status;
         private readonly TMP_Text _secondaryStatus;
+        private readonly float _statusHeight;
 
         internal Element(
             string name,
@@ -352,6 +388,11 @@ internal sealed class StationHintUi : MonoBehaviour
 
             _icon = icon;
             _label = label;
+            RectTransform iconRect = _icon.rectTransform;
+            iconRect.anchorMin = iconRect.anchorMax = iconRect.pivot = new Vector2(0.5f, 1f);
+            iconRect.anchoredPosition = Vector2.zero;
+            iconRect.sizeDelta = new Vector2(72f, 72f);
+            _icon.preserveAspect = true;
 
             GameObject statusObject = Instantiate(amountTransform!.gameObject, _go.transform);
             statusObject.name = "FineDining_StationStatus";
@@ -392,7 +433,7 @@ internal sealed class StationHintUi : MonoBehaviour
             labelRect.anchorMax = new Vector2(1f, 0f);
             labelRect.pivot = new Vector2(0.5f, 0f);
             labelRect.anchoredPosition = new Vector2(0f, 1f);
-            labelRect.sizeDelta = new Vector2(-4f, 30f);
+            labelRect.sizeDelta = new Vector2(-4f, 23f);
             _label.textWrappingMode = TextWrappingModes.Normal;
             _label.overflowMode = TextOverflowModes.Ellipsis;
             _label.fontSize = 11f;
@@ -408,16 +449,19 @@ internal sealed class StationHintUi : MonoBehaviour
             statusRect.anchorMax = new Vector2(1f, 1f);
             statusRect.pivot = new Vector2(0.5f, 1f);
             statusRect.anchoredPosition = new Vector2(0f, -1f * statusTextScale);
-            statusRect.sizeDelta = new Vector2(-4f, 24f * statusTextScale);
+            _statusHeight = 24f * statusTextScale;
+            statusRect.sizeDelta = new Vector2(-4f, _statusHeight);
             _status.textWrappingMode = TextWrappingModes.NoWrap;
             _status.overflowMode = TextOverflowModes.Ellipsis;
-            _status.fontSize = 12f * statusTextScale;
+            float statusFontSize = emphasizeStatusText ? 12f : 13f;
+            _status.fontSize = statusFontSize * statusTextScale;
             _status.enableAutoSizing = true;
-            _status.fontSizeMin = 7f * statusTextScale;
-            _status.fontSizeMax = 12f * statusTextScale;
+            _status.fontSizeMin = (emphasizeStatusText ? 7f : 8f) * statusTextScale;
+            _status.fontSizeMax = statusFontSize * statusTextScale;
             _status.maxVisibleLines = 1;
             _status.alignment = TextAlignmentOptions.Center;
             _status.color = new Color32(255, 165, 0, 255);
+            _status.fontStyle |= FontStyles.Bold;
 
             RectTransform secondaryStatusRect = _secondaryStatus.rectTransform;
             secondaryStatusRect.anchorMin = new Vector2(0f, 1f);
@@ -427,10 +471,11 @@ internal sealed class StationHintUi : MonoBehaviour
             secondaryStatusRect.sizeDelta = new Vector2(-4f, 20f * statusTextScale);
             _secondaryStatus.textWrappingMode = TextWrappingModes.NoWrap;
             _secondaryStatus.overflowMode = TextOverflowModes.Ellipsis;
-            _secondaryStatus.fontSize = 10f * statusTextScale;
+            float secondaryFontSize = emphasizeStatusText ? 10f : 12f;
+            _secondaryStatus.fontSize = secondaryFontSize * statusTextScale;
             _secondaryStatus.enableAutoSizing = true;
-            _secondaryStatus.fontSizeMin = 7f * statusTextScale;
-            _secondaryStatus.fontSizeMax = 10f * statusTextScale;
+            _secondaryStatus.fontSizeMin = (emphasizeStatusText ? 7f : 8f) * statusTextScale;
+            _secondaryStatus.fontSizeMax = secondaryFontSize * statusTextScale;
             _secondaryStatus.maxVisibleLines = 1;
             _secondaryStatus.alignment = TextAlignmentOptions.Center;
             _secondaryStatus.color = new Color32(159, 232, 112, 255);
@@ -446,14 +491,30 @@ internal sealed class StationHintUi : MonoBehaviour
         internal void Set(StationHintCandidate candidate)
         {
             _go.SetActive(true);
+            if (ReferenceEquals(_candidate, candidate))
+            {
+                return;
+            }
+
+            if ((_candidate?.StockCount ?? false) != candidate.StockCount)
+            {
+                RectTransform statusRect = _status.rectTransform;
+                statusRect.anchoredPosition = new Vector2(0f, candidate.StockCount ? -51f : -1f);
+                statusRect.sizeDelta = new Vector2(candidate.StockCount ? -12f : -4f, candidate.StockCount ? 20f : _statusHeight);
+                _status.alignment = candidate.StockCount ? TextAlignmentOptions.BottomRight : TextAlignmentOptions.Center;
+            }
+
             _icon.enabled = candidate.Icon != null;
             _icon.sprite = candidate.Icon;
             _label.enabled = true;
             _label.text = candidate.DisplayName;
+            _label.color = candidate.IsNext ? new Color32(255, 215, 90, 255) : Color.white;
             _status.enabled = !string.IsNullOrEmpty(candidate.StatusText);
             _status.text = candidate.StatusText;
+            _status.color = candidate.StockCount ? Color.white : new Color32(255, 165, 0, 255);
             _secondaryStatus.enabled = !string.IsNullOrEmpty(candidate.SecondaryStatusText);
             _secondaryStatus.text = candidate.SecondaryStatusText;
+            _candidate = candidate;
         }
 
         internal void Hide()
@@ -469,12 +530,16 @@ internal sealed class StationHintCandidate
         string displayName,
         Sprite? icon,
         string statusText = "",
-        string secondaryStatusText = "")
+        string secondaryStatusText = "",
+        bool isNext = false,
+        bool stockCount = false)
     {
         DisplayName = displayName;
         Icon = icon;
         StatusText = statusText;
         SecondaryStatusText = secondaryStatusText;
+        IsNext = isNext;
+        StockCount = stockCount;
     }
 
     internal string DisplayName { get; }
@@ -484,4 +549,8 @@ internal sealed class StationHintCandidate
     internal string StatusText { get; }
 
     internal string SecondaryStatusText { get; }
+
+    internal bool IsNext { get; }
+
+    internal bool StockCount { get; }
 }

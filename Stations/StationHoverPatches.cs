@@ -67,7 +67,7 @@ internal static class StationHintHudCrosshairPatch
                     break;
             }
         }
-        else if (hoverable is CookingStation selectedCookingStation)
+        else if (hoverable is CookingStation selectedCookingStation && selectedCookingStation.m_addFoodSwitch == null)
         {
             StationInputResolver.ShowCookingStation(selectedCookingStation, null);
         }

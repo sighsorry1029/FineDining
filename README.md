@@ -269,6 +269,8 @@ Fermenters can run faster with cover and depth. Full cover and eight meters of d
 
 Hover hints show available inputs and processing time for CookingStations, Smelters, Windmills, and Fermenters. Icon scale and rows are client-side settings. Optional AzuCraftyBoxes integration includes nearby container contents, and optional ValheimCuisine integration adds Grimpy Box and Freydis information.
 
+With CraftFrom installed, each input icon shows its name and the total available in your backpack and eligible nearby chests (×N). The first icon is the next input. The count keeps the same meaning when you hold the fill-all key. Ingredient icons appear when the station can accept them. An occupied fermenter shows its current batch, and cooking stations show occupied slots above any available inputs. FineDining displays the station timers. Set a station's icon rows to zero to hide its icons. CraftFrom displays smelter and fireplace fuel, shield generator fuel and turret ammunition.
+
 ## Icebox
 
 `FineDining_Icebox` is found in the Hammer's Misc tab and always pauses spoilage inside it.
@@ -319,6 +321,7 @@ Invalid YAML keeps the last valid policy. Files from older names are not read or
 - InventorySlots `1.3.7` or newer: spoilage-aware stack merging.
 - AzuExtendedPlayerInventory: hidden-slot merge compatibility.
 - AzuCraftyBoxes: nearby-container station hints using its configured range.
+- **CraftFrom** shares input previews for cooking stations, smelters and fermenters through `CraftFrom.API`.
 - ValheimCuisine: Grimpy Box and Freydis hover information.
 - Expand World Data: custom biome names in `No-Spoil Biomes`.
 - Feaster-style placed food: spoilage metadata and hover information.

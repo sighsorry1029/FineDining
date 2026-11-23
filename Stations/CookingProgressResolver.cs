@@ -16,7 +16,8 @@ internal static class CookingProgressResolver
 
     internal static IReadOnlyList<StationHintCandidate> GetCandidates(
         CookingStation station,
-        int maxCandidates)
+        int maxCandidates,
+        bool highlightCollection)
     {
         if (station.m_slots == null
             || station.m_slots.Length == 0
@@ -28,6 +29,8 @@ internal static class CookingProgressResolver
 
         List<StationHintCandidate> candidates = new(
             Math.Min(station.m_slots.Length, maxCandidates));
+        bool cooking = StationInputResolver.IsCooking(station, zdo!);
+        bool foundCollectable = false;
         for (int slot = 0; slot < station.m_slots.Length; slot++)
         {
             string itemName = zdo!.GetString("slot" + slot);
@@ -37,11 +40,8 @@ internal static class CookingProgressResolver
             }
 
             CookingStatus status = (CookingStatus)zdo.GetInt("slotstatus" + slot);
-            if (status == CookingStatus.Burnt && itemName == "Coal")
-            {
-                continue;
-            }
-
+            bool collectNext = highlightCollection && !foundCollectable && (status == CookingStatus.Done || status == CookingStatus.Burnt);
+            foundCollectable |= collectNext;
             CookingStation.ItemConversion? conversion = FindConversion(station, itemName);
             float cookedTime = zdo.GetFloat("slot" + slot);
             ItemDrop? item;
@@ -50,7 +50,9 @@ internal static class CookingProgressResolver
             if (status == CookingStatus.NotDone)
             {
                 item = FindItemPrefab(itemName) ?? conversion?.m_from;
-                timerText = conversion != null && conversion.m_cookTime > 0f
+                timerText = !cooking
+                    ? FineDiningLocalization.LocalizeOrFallback("$finedining_station_paused", "Paused")
+                    : conversion != null && conversion.m_cookTime > 0f
                     ? StationText.FormatSeconds(
                         Math.Max(0d, conversion.m_cookTime - cookedTime),
                         keepAtLeastOneSecond: true)
@@ -59,18 +61,18 @@ internal static class CookingProgressResolver
             else if (status == CookingStatus.Done)
             {
                 item = FindItemPrefab(itemName) ?? conversion?.m_to;
-                timerText = conversion != null
+                timerText = cooking && station.m_canOvercookItems && conversion != null
                             && conversion.m_cookTime > 0f
                             && station.m_overCookedItem != null
                     ? StationText.FormatSeconds(
                         Math.Max(0d, conversion.m_cookTime * 2d - cookedTime),
                         keepAtLeastOneSecond: true)
-                    : StationText.FormatSeconds(0d);
+                    : FineDiningLocalization.LocalizeOrFallback("$finedining_station_cooked", "Ready");
             }
             else
             {
                 item = FindItemPrefab(itemName) ?? station.m_overCookedItem;
-                timerText = StationText.FormatSeconds(0d);
+                timerText = FineDiningLocalization.LocalizeOrFallback("$finedining_station_burnt", "Burnt");
             }
 
             bool showAutoEject = !string.IsNullOrEmpty(timerText)
@@ -87,7 +89,8 @@ internal static class CookingProgressResolver
             StationHintCandidate? candidate = CreateCandidate(
                 item,
                 timerText,
-                showAutoEject ? StationText.AutoEjectLabel : string.Empty);
+                showAutoEject ? StationText.AutoEjectLabel : string.Empty,
+                collectNext);
             if (candidate != null)
             {
                 candidates.Add(candidate);
@@ -142,7 +145,8 @@ internal static class CookingProgressResolver
     private static StationHintCandidate? CreateCandidate(
         ItemDrop? item,
         string timerText,
-        string secondaryStatusText)
+        string secondaryStatusText,
+        bool collectNext)
     {
         if (item == null || item.m_itemData == null || item.m_itemData.m_shared == null)
         {
@@ -169,7 +173,8 @@ internal static class CookingProgressResolver
             displayName,
             icon,
             timerText,
-            secondaryStatusText);
+            secondaryStatusText,
+            isNext: collectNext);
     }
 
     private static bool TryGetZdo(Component component, out ZDO? zdo)

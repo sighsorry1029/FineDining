@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -21,6 +22,8 @@ internal static class StationInputResolver
 
     private static readonly MethodInfo? CookingStationIsFireLitMethod =
         AccessTools.Method(typeof(CookingStation), "IsFireLit");
+    private static readonly MethodInfo? CookingStationHaveUncookedItemMethod =
+        AccessTools.DeclaredMethod(typeof(CookingStation), "HaveUncookedItem", Type.EmptyTypes);
     private static readonly MethodInfo? CookingStationGetFreeSlotMethod =
         AccessTools.Method(typeof(CookingStation), "GetFreeSlot");
     private static readonly MethodInfo? CookingStationGetFuelMethod =
@@ -40,6 +43,14 @@ internal static class StationInputResolver
     private static float _cacheExpiresAt;
     private static IReadOnlyList<StationHintCandidate> _cachedCandidates =
         Array.Empty<StationHintCandidate>();
+    private static StationHoverPreview? _cachedPreview;
+    private static int _cachedPreviewMax;
+    private static string _cachedPreviewLanguage = string.Empty;
+    private static IReadOnlyList<StationHintCandidate> _cachedPreviewCandidates = Array.Empty<StationHintCandidate>();
+    private static CookingStation? _heatStation;
+    private static uint _heatRevision;
+    private static float _nextHeatCheck;
+    private static bool _cooking;
 
     internal static void Reset()
     {
@@ -48,6 +59,26 @@ internal static class StationInputResolver
         _cachedMax = 0;
         _cacheExpiresAt = 0f;
         _cachedCandidates = Array.Empty<StationHintCandidate>();
+        _cachedPreview = null;
+        _cachedPreviewMax = 0;
+        _cachedPreviewLanguage = string.Empty;
+        _cachedPreviewCandidates = Array.Empty<StationHintCandidate>();
+        _heatStation = null;
+    }
+
+    internal static bool IsCooking(CookingStation station, ZDO state)
+    {
+        // Fire checks can query the physics scene. Heat can change between slot updates.
+        if (_heatStation != station || _heatRevision != state.DataRevision || Time.unscaledTime >= _nextHeatCheck)
+        {
+            _cooking = (station.m_requireFire && InvokeBool(CookingStationIsFireLitMethod, station)) ||
+                (station.m_useFuel && state.GetFloat(ZDOVars.s_fuel) > 0f &&
+                    (station.m_useFueldWhileEmpty || InvokeBool(CookingStationHaveUncookedItemMethod, station)));
+            _heatStation = station;
+            _heatRevision = state.DataRevision;
+            _nextHeatCheck = Time.unscaledTime + CandidateCacheSeconds;
+        }
+        return _cooking;
     }
 
     internal static void ShowCookingStation(CookingStation station, Switch? switchRef)
@@ -61,6 +92,37 @@ internal static class StationInputResolver
             StationModule.CookingStationRows.Value);
         if (max <= 0)
         {
+            StationHintUi.Hide();
+            return;
+        }
+
+        bool fuel = switchRef != null && switchRef == station.m_addFuelSwitch;
+        if (!fuel && switchRef != null && switchRef != station.m_addFoodSwitch)
+        {
+            return;
+        }
+
+        // The provider owns current capacity, collection/fire state, order and
+        // modifier-key interpretation. Do not gate its result through bag-only logic.
+        StationHoverPreview? preview = CraftFromCompatibility.GetStationHoverPreview(station, fuel);
+        if (preview != null && preview.Status != "unsupported")
+        {
+            try
+            {
+                if (preview.Status == "unavailable" || !PrivateArea.CheckAccess(station.transform.position, 0f, false))
+                {
+                    StationHintUi.Hide();
+                    return;
+                }
+                IReadOnlyList<StationHintCandidate> progress = CookingProgressResolver.GetCandidates(station, max, preview.Status == "collect" && !fuel);
+                int rows = (progress.Count + StationModule.HintColumns - 1) / StationModule.HintColumns;
+                int availableCells = Math.Max(0, max - rows * StationModule.HintColumns);
+                StationHintUi.ShowCookingStation(progress, BuildPreviewCandidates(preview, availableCells));
+            }
+            catch (Exception error)
+            {
+                StationHintUi.HandleRenderFailure(error);
+            }
             return;
         }
 
@@ -96,7 +158,7 @@ internal static class StationInputResolver
         }
 
         IReadOnlyList<StationHintCandidate> progressCandidates =
-            CookingProgressResolver.GetCandidates(station, max);
+            CookingProgressResolver.GetCandidates(station, max, !fuel);
         int progressRows =
             (progressCandidates.Count + StationModule.HintColumns - 1)
             / StationModule.HintColumns;
@@ -126,6 +188,7 @@ internal static class StationInputResolver
                 : StationModule.SmelterRows.Value);
         if (max <= 0)
         {
+            StationHintUi.Hide();
             return;
         }
 
@@ -139,6 +202,20 @@ internal static class StationInputResolver
         else if (switchRef != null && switchRef == addOreSwitch)
         {
             mode = isWindmill ? "WindmillInput" : "SmelterInput";
+            StationHoverPreview? preview = CraftFromCompatibility.GetStationHoverPreview(smelter, false);
+            if (preview != null && preview.Status != "unsupported")
+            {
+                try
+                {
+                    StationHintUi.Show(BuildPreviewCandidates(preview, max));
+                }
+                catch (Exception error)
+                {
+                    StationHintUi.HandleRenderFailure(error);
+                }
+                return;
+            }
+
             int maxOre = smelter.m_maxOre;
             if (maxOre <= 0
                 || InvokeInt(SmelterGetQueueSizeMethod, smelter, maxOre) >= maxOre)
@@ -165,6 +242,23 @@ internal static class StationInputResolver
             StationModule.FermenterRows.Value);
         if (max <= 0)
         {
+            StationHintUi.Hide();
+            return;
+        }
+
+        StationHoverPreview? preview = CraftFromCompatibility.GetStationHoverPreview(fermenter, false);
+        // Earlier hover APIs explicitly do not support this facility. Keep
+        // its existing bag/provider hints only for that declared unsupported mode.
+        if (preview != null && preview.Status != "unsupported")
+        {
+            try
+            {
+                StationHintUi.Show(BuildPreviewCandidates(preview, max));
+            }
+            catch (Exception error)
+            {
+                StationHintUi.HandleRenderFailure(error);
+            }
             return;
         }
 
@@ -217,13 +311,90 @@ internal static class StationInputResolver
 
         // Keep per-frame availability checks in the Show methods, but only
         // snapshot conversion inputs when the existing candidate cache expires.
-        IEnumerable<ItemDrop> inputs = GetInputs(station, mode);
-        IReadOnlyList<StationHintCandidate> candidates = BuildCandidates(station, inputs, max);
+        ItemDrop[]? orderedInputs = mode == "CookingFuel"
+            ? GetCraftFromFuel(station)
+            : CraftFromCompatibility.GetStationInputs(station);
+        IReadOnlyList<StationHintCandidate> candidates = orderedInputs != null
+            ? BuildOrderedCandidates(orderedInputs, max)
+            : BuildCandidates(station, GetInputs(station, mode), max);
         _cachedStation = station;
         _cachedMode = mode;
         _cachedMax = max;
         _cacheExpiresAt = Time.unscaledTime + CandidateCacheSeconds;
         _cachedCandidates = candidates;
+        return candidates;
+    }
+
+    private static ItemDrop[]? GetCraftFromFuel(Component station)
+    {
+        int available = CraftFromCompatibility.CountStationFuel(station);
+        if (available < 0)
+        {
+            return null;
+        }
+
+        return available > 0 && station is CookingStation cooking && IsValidItem(cooking.m_fuelItem)
+            ? new[] { cooking.m_fuelItem }
+            : Array.Empty<ItemDrop>();
+    }
+
+    private static IReadOnlyList<StationHintCandidate> BuildPreviewCandidates(StationHoverPreview preview, int max)
+    {
+        if (preview.Status != "ready" || max <= 0)
+        {
+            return Array.Empty<StationHintCandidate>();
+        }
+
+        string language = Localization.instance?.GetSelectedLanguage() ?? string.Empty;
+        if (ReferenceEquals(preview, _cachedPreview) && max == _cachedPreviewMax && language == _cachedPreviewLanguage)
+        {
+            return _cachedPreviewCandidates;
+        }
+
+        List<StationHintCandidate> candidates = new(Math.Min(max, preview.Items.Count));
+        for (int index = 0; index < preview.Items.Count && candidates.Count < max; index++)
+        {
+            if (!TryReadItem(preview.Items[index], out _, out string sharedName, out Sprite? icon))
+            {
+                continue;
+            }
+
+            string displayName = Localization.instance != null
+                ? Localization.instance.Localize(sharedName)
+                : sharedName;
+            string stock = "×" + preview.Available[index].ToString("N0", CultureInfo.InvariantCulture);
+            candidates.Add(new StationHintCandidate(displayName, icon, stock,
+                isNext: index == preview.NextIndex, stockCount: true));
+        }
+
+        // The API enumerates distinct input types in first-occurrence order; this
+        // grid intentionally does not claim to show every step of a bulk queue.
+        _cachedPreview = preview;
+        _cachedPreviewMax = max;
+        _cachedPreviewLanguage = language;
+        _cachedPreviewCandidates = candidates;
+        return candidates;
+    }
+
+    private static IReadOnlyList<StationHintCandidate> BuildOrderedCandidates(ItemDrop[] inputs, int max)
+    {
+        List<StationHintCandidate> candidates = new(Math.Min(max, inputs.Length));
+        foreach (ItemDrop item in inputs)
+        {
+            if (candidates.Count >= max)
+            {
+                break;
+            }
+
+            if (TryReadItem(item, out _, out string sharedName, out Sprite? icon))
+            {
+                string displayName = Localization.instance != null
+                    ? Localization.instance.Localize(sharedName)
+                    : sharedName;
+                candidates.Add(new StationHintCandidate(displayName, icon));
+            }
+        }
+
         return candidates;
     }
 

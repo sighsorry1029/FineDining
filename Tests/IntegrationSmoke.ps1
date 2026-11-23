@@ -453,6 +453,11 @@ $azuCraftyBoxesDependency = @($dependencies | Where-Object {
 })
 Assert-True ($azuCraftyBoxesDependency.Count -eq 1) 'FineDining must declare AzuCraftyBoxes as one optional dependency.'
 Assert-True ([int]$azuCraftyBoxesDependency[0].ConstructorArguments[1].Value -eq 2) 'AzuCraftyBoxes must remain a soft dependency.'
+$craftFromDependency = @($dependencies | Where-Object {
+    [string]$_.ConstructorArguments[0].Value -eq 'sighsorry.CraftFrom'
+})
+Assert-True ($craftFromDependency.Count -eq 1) 'FineDining must declare CraftFrom ordering.'
+Assert-True ([int]$craftFromDependency[0].ConstructorArguments[1].Value -eq 2) 'CraftFrom must remain optional.'
 $valheimCuisineDependency = @($dependencies | Where-Object {
     [string]$_.ConstructorArguments[0].Value -eq 'XutzBR.ValheimCuisine'
 })
@@ -1269,14 +1274,16 @@ Assert-True ($stationHintElementSource.Contains('float statusTextScale = emphasi
 Assert-True ($stationHintElementSource.Contains('behaviour.enabled = false;')) 'Cloned station cards must disable inherited root behaviours.'
 Assert-True (-not $stationHintElementSource.Contains('Object.Destroy(behaviour);')) 'Cloned station cards must preserve required-component relationships such as TouchRaycastPadding and Image.'
 foreach ($scaledProgressStatusContract in @(
-    '_status.fontSize = 12f * statusTextScale;',
-    '_status.fontSizeMin = 7f * statusTextScale;',
-    '_status.fontSizeMax = 12f * statusTextScale;',
+    'float statusFontSize = emphasizeStatusText ? 12f : 13f;',
+    '_status.fontSize = statusFontSize * statusTextScale;',
+    '_status.fontSizeMin = (emphasizeStatusText ? 7f : 8f) * statusTextScale;',
+    '_status.fontSizeMax = statusFontSize * statusTextScale;',
     '-1f * statusTextScale',
     '24f * statusTextScale',
-    '_secondaryStatus.fontSize = 10f * statusTextScale;',
-    '_secondaryStatus.fontSizeMin = 7f * statusTextScale;',
-    '_secondaryStatus.fontSizeMax = 10f * statusTextScale;',
+    'float secondaryFontSize = emphasizeStatusText ? 10f : 12f;',
+    '_secondaryStatus.fontSize = secondaryFontSize * statusTextScale;',
+    '_secondaryStatus.fontSizeMin = (emphasizeStatusText ? 7f : 8f) * statusTextScale;',
+    '_secondaryStatus.fontSizeMax = secondaryFontSize * statusTextScale;',
     '20f * statusTextScale',
     '-19f * statusTextScale'))
 {

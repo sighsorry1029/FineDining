@@ -50,7 +50,7 @@ internal static class StationFermenterHoverTimePatch
             if (FermenterEnvironmentSpeedSystem.TryGetRemainingSeconds(
                     __instance,
                     out double excludedSeconds,
-                    out _))
+                    out _) && excludedSeconds > 0d)
             {
                 string excludedDuration = StationText.FormatDuration(excludedSeconds);
                 if (!string.IsNullOrEmpty(excludedDuration))
@@ -89,7 +89,7 @@ internal static class StationFermenterHoverTimePatch
                 + $"({StationText.RateLabel}: {FormatMultiplier(depthMultiplier)})");
         }
 
-        if (hasRemainingTime)
+        if (hasRemainingTime && seconds > 0d)
         {
             string duration = StationText.FormatDuration(seconds);
             if (!string.IsNullOrEmpty(duration))
@@ -145,7 +145,7 @@ internal static class StationHoverTime
         }
 
         queueSize = zdo!.GetInt(ZDOVars.s_queued);
-        if (queueSize <= 0)
+        if (queueSize <= 0 || string.IsNullOrEmpty(zdo.GetString(ZDOVars.s_item0)) || !smelter.IsActive())
         {
             return false;
         }
