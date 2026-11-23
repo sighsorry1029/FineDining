@@ -32,19 +32,15 @@ internal static class ChefCollectionService
             new(StringComparer.Ordinal);
         List<ChefCandidate> eligible = GetKnownFoodCandidates(
             player,
-            foodAxesByKey);
+            foodAxesByKey,
+            out HashSet<string> eligibleKeys);
         RecentFoodComposition recentFoodComposition =
             GetRecentFoodComposition(state, foodAxesByKey);
-        HashSet<string> eligibleSet = new(StringComparer.Ordinal);
-        foreach (ChefCandidate candidate in eligible)
-        {
-            eligibleSet.Add(candidate.Key);
-        }
 
         bool changed = false;
         int originalChefCount = state.Chef.Count;
         state.Chef.RemoveAll(entry =>
-            entry == null || string.IsNullOrWhiteSpace(entry.Key) || !eligibleSet.Contains(entry.Key));
+            entry == null || string.IsNullOrWhiteSpace(entry.Key) || !eligibleKeys.Contains(entry.Key));
         changed |= state.Chef.Count != originalChefCount;
 
         HashSet<string> currentKeys = new(StringComparer.Ordinal);
@@ -279,10 +275,11 @@ internal static class ChefCollectionService
 
     private static List<ChefCandidate> GetKnownFoodCandidates(
         Player player,
-        IDictionary<string, FoodStatAxis> foodAxesByKey)
+        IDictionary<string, FoodStatAxis> foodAxesByKey,
+        out HashSet<string> eligibleKeys)
     {
         List<ChefCandidate> candidates = new();
-        HashSet<string> seen = new(StringComparer.Ordinal);
+        eligibleKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (ChefFoodTierInfo tierInfo in ChefFoodTierCatalog.GetSnapshot())
         {
             string key = tierInfo.PrefabName;
@@ -299,7 +296,7 @@ internal static class ChefCollectionService
             }
 
             if (SpoilagePolicy.IsChefChoiceBlacklisted(key) ||
-                !seen.Add(key))
+                !eligibleKeys.Add(key))
             {
                 continue;
             }
