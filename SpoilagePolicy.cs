@@ -578,45 +578,25 @@ internal static class SpoilagePolicy
             SpoilageYamlLifetimes lifetimes = document.Lifetimes ??
                 throw new InvalidDataException("lifetimes is required.");
 
-            NormalizedGroupLifetime farmingHarvest = RequireGroupLifetime(
-                lifetimes.FarmingHarvest,
-                "lifetimes.farmingHarvest");
-            NormalizedGroupLifetime cookingStationInput = RequireGroupLifetime(
-                lifetimes.CookingStationInput,
-                "lifetimes.cookingStationInput");
-            NormalizedGroupLifetime cookingStationOutput = RequireGroupLifetime(
-                lifetimes.CookingStationOutput,
-                "lifetimes.cookingStationOutput");
-            NormalizedGroupLifetime unfermentedFood = RequireGroupLifetime(
-                lifetimes.UnfermentedFood,
-                "lifetimes.unfermentedFood");
-            NormalizedGroupLifetime fermentedFood = RequireGroupLifetime(
-                lifetimes.FermentedFood,
-                "lifetimes.fermentedFood");
-            NormalizedGroupLifetime feastMaterial = RequireGroupLifetime(
-                lifetimes.FeastMaterial,
-                "lifetimes.feastMaterial");
-            NormalizedGroupLifetime feastResult = RequireGroupLifetime(
-                lifetimes.FeastResult,
-                "lifetimes.feastResult");
-            NormalizedGroupLifetime fish = RequireGroupLifetime(
-                lifetimes.Fish,
-                "lifetimes.fish");
-            NormalizedGroupLifetime otherEdible = RequireGroupLifetime(
-                lifetimes.OtherEdible,
-                "lifetimes.otherEdible");
-
-            Dictionary<SpoilageGroup, NormalizedGroupLifetime> normalizedLifetimes = new()
+            Dictionary<SpoilageGroup, NormalizedGroupLifetime> normalizedLifetimes = new();
+            SpoilageYamlLifetimeValue NormalizeGroup(SpoilageGroup group, SpoilageYamlLifetimeValue? value, string yamlKey)
             {
-                [SpoilageGroup.FarmingHarvest] = farmingHarvest,
-                [SpoilageGroup.CookingStationInput] = cookingStationInput,
-                [SpoilageGroup.CookingStationOutput] = cookingStationOutput,
-                [SpoilageGroup.UnfermentedFood] = unfermentedFood,
-                [SpoilageGroup.FermentedFood] = fermentedFood,
-                [SpoilageGroup.FeastMaterial] = feastMaterial,
-                [SpoilageGroup.FeastResult] = feastResult,
-                [SpoilageGroup.Fish] = fish,
-                [SpoilageGroup.OtherEdible] = otherEdible
+                NormalizedGroupLifetime lifetime = RequireGroupLifetime(value, "lifetimes." + yamlKey);
+                normalizedLifetimes.Add(group, lifetime);
+                return lifetime.ToYamlValue();
+            }
+
+            SpoilageYamlLifetimes canonicalLifetimes = new()
+            {
+                FarmingHarvest = NormalizeGroup(SpoilageGroup.FarmingHarvest, lifetimes.FarmingHarvest, "farmingHarvest"),
+                CookingStationInput = NormalizeGroup(SpoilageGroup.CookingStationInput, lifetimes.CookingStationInput, "cookingStationInput"),
+                CookingStationOutput = NormalizeGroup(SpoilageGroup.CookingStationOutput, lifetimes.CookingStationOutput, "cookingStationOutput"),
+                UnfermentedFood = NormalizeGroup(SpoilageGroup.UnfermentedFood, lifetimes.UnfermentedFood, "unfermentedFood"),
+                FermentedFood = NormalizeGroup(SpoilageGroup.FermentedFood, lifetimes.FermentedFood, "fermentedFood"),
+                FeastMaterial = NormalizeGroup(SpoilageGroup.FeastMaterial, lifetimes.FeastMaterial, "feastMaterial"),
+                FeastResult = NormalizeGroup(SpoilageGroup.FeastResult, lifetimes.FeastResult, "feastResult"),
+                Fish = NormalizeGroup(SpoilageGroup.Fish, lifetimes.Fish, "fish"),
+                OtherEdible = NormalizeGroup(SpoilageGroup.OtherEdible, lifetimes.OtherEdible, "otherEdible")
             };
 
             if (document.Overrides == null)
@@ -685,18 +665,7 @@ internal static class SpoilagePolicy
             SpoilageYamlDocument normalizedDocument = new()
             {
                 Version = SupportedVersion,
-                Lifetimes = new SpoilageYamlLifetimes
-                {
-                    FarmingHarvest = farmingHarvest.ToYamlValue(),
-                    CookingStationInput = cookingStationInput.ToYamlValue(),
-                    CookingStationOutput = cookingStationOutput.ToYamlValue(),
-                    UnfermentedFood = unfermentedFood.ToYamlValue(),
-                    FermentedFood = fermentedFood.ToYamlValue(),
-                    FeastMaterial = feastMaterial.ToYamlValue(),
-                    FeastResult = feastResult.ToYamlValue(),
-                    Fish = fish.ToYamlValue(),
-                    OtherEdible = otherEdible.ToYamlValue()
-                },
+                Lifetimes = canonicalLifetimes,
                 ChefChoiceBlacklist = chefChoiceBlacklist
                     .OrderBy(prefab => prefab, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(prefab => prefab, StringComparer.Ordinal)
