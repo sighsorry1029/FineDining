@@ -922,7 +922,7 @@ $updateRecentSlotsSource = $hudFoodPanelsSource.Substring(
     $updateChefSlotsStart - $updateRecentSlotsStart)
 Assert-True ([regex]::IsMatch(
     $updateRecentSlotsSource,
-    '(?s)int\s+regularNextStack\s*=\s*RecentHistoryService\.GetNextStack\(\s*state,\s*entry\.Key,\s*isChef:\s*false\s*\);.*?FoodRules\.CalculateDiminishingScale\(regularNextStack\)')) 'Recent-history HUD penalties must preview the next regular consumption rather than the completed history count.'
+    '(?s)int\s+regularNextStack\s*=\s*RecentHistoryService\.NextRegularStack\(\s*entry\.Stack\s*\);.*?FoodRules\.CalculateDiminishingScale\(regularNextStack\)')) 'Recent-history HUD penalties must preview the next regular consumption rather than the completed history count.'
 Assert-True (-not $updateRecentSlotsSource.Contains('CalculateDiminishingScale(entry.Stack)')) 'Recent-history HUD penalties must not lag one consumption behind by using entry.Stack directly.'
 Assert-True ([regex]::IsMatch(
     $updateRecentSlotsSource,

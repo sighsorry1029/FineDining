@@ -22,9 +22,11 @@ internal static class RecentHistoryService
             return 1;
         }
 
-        HistoryEntryData? entry = GetEntry(state, key);
-        return entry == null || entry.Stack < 1 ? 1 : entry.Stack + 1;
+        return NextRegularStack(GetEntry(state, key)?.Stack ?? 0);
     }
+
+    internal static int NextRegularStack(int previousStack) =>
+        previousStack < 1 ? 1 : previousStack + 1;
 
     internal static int RegisterConsumption(PlayerFoodStateData state, string key, bool isChef)
     {
@@ -36,11 +38,7 @@ internal static class RecentHistoryService
                 continue;
             }
 
-            entry.Stack = isChef
-                ? 1
-                : entry.Stack < 1
-                    ? 1
-                    : entry.Stack + 1;
+            entry.Stack = isChef ? 1 : NextRegularStack(entry.Stack);
 
             // Re-consumption makes this the newest history entry. Moving it to
             // the tail also ensures trimming removes the genuinely oldest food.

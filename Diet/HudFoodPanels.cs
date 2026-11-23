@@ -907,10 +907,7 @@ internal static class HudFoodPanels
             }
 
             HistoryEntryData entry = state.Recent[index];
-            int regularNextStack = RecentHistoryService.GetNextStack(
-                state,
-                entry.Key,
-                isChef: false);
+            int regularNextStack = RecentHistoryService.NextRegularStack(entry.Stack);
             float nextDiminishingScale = FoodRules.CalculateDiminishingScale(regularNextStack);
             bool wouldDiminish = nextDiminishingScale < 1f &&
                                   !Mathf.Approximately(nextDiminishingScale, 1f);
