@@ -192,43 +192,23 @@ internal static class StationInputResolver
             return;
         }
 
-        string mode;
-        Switch? addWoodSwitch = smelter.m_addWoodSwitch;
-        Switch? addOreSwitch = smelter.m_addOreSwitch;
-        if (switchRef != null && switchRef == addWoodSwitch)
-        {
-            return;
-        }
-        else if (switchRef != null && switchRef == addOreSwitch)
-        {
-            mode = isWindmill ? "WindmillInput" : "SmelterInput";
-            StationHoverPreview? preview = CraftFromCompatibility.GetStationHoverPreview(smelter, false);
-            if (preview != null && preview.Status != "unsupported")
-            {
-                try
-                {
-                    StationHintUi.Show(BuildPreviewCandidates(preview, max));
-                }
-                catch (Exception error)
-                {
-                    StationHintUi.HandleRenderFailure(error);
-                }
-                return;
-            }
-
-            int maxOre = smelter.m_maxOre;
-            if (maxOre <= 0
-                || InvokeInt(SmelterGetQueueSizeMethod, smelter, maxOre) >= maxOre)
-            {
-                return;
-            }
-        }
-        else
+        if (switchRef == null || switchRef == smelter.m_addWoodSwitch || switchRef != smelter.m_addOreSwitch)
         {
             return;
         }
 
-        ShowFor(mode, smelter, max);
+        if (TryShowCraftFromInputs(smelter, max))
+        {
+            return;
+        }
+
+        int maxOre = smelter.m_maxOre;
+        if (maxOre <= 0 || InvokeInt(SmelterGetQueueSizeMethod, smelter, maxOre) >= maxOre)
+        {
+            return;
+        }
+
+        ShowFor(isWindmill ? "WindmillInput" : "SmelterInput", smelter, max);
     }
 
     internal static void ShowFermenter(Fermenter fermenter)
@@ -246,19 +226,8 @@ internal static class StationInputResolver
             return;
         }
 
-        StationHoverPreview? preview = CraftFromCompatibility.GetStationHoverPreview(fermenter, false);
-        // Earlier hover APIs explicitly do not support this facility. Keep
-        // its existing bag/provider hints only for that declared unsupported mode.
-        if (preview != null && preview.Status != "unsupported")
+        if (TryShowCraftFromInputs(fermenter, max))
         {
-            try
-            {
-                StationHintUi.Show(BuildPreviewCandidates(preview, max));
-            }
-            catch (Exception error)
-            {
-                StationHintUi.HandleRenderFailure(error);
-            }
             return;
         }
 
@@ -280,6 +249,27 @@ internal static class StationInputResolver
 
     private static bool CanShow() =>
         StationModule.IsInitialized && Player.m_localPlayer != null;
+
+    private static bool TryShowCraftFromInputs(Component station, int max)
+    {
+        StationHoverPreview? preview = CraftFromCompatibility.GetStationHoverPreview(station, fuel: false);
+        if (preview == null || preview.Status == "unsupported")
+        {
+            return false;
+        }
+
+        try
+        {
+            StationHintUi.Show(BuildPreviewCandidates(preview, max));
+        }
+        catch (Exception error)
+        {
+            StationHintUi.HandleRenderFailure(error);
+        }
+
+        // A supported provider owns this hover even when it has no cards to display.
+        return true;
+    }
 
     private static void ShowFor(
         string mode,
