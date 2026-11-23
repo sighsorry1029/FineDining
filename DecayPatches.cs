@@ -282,8 +282,7 @@ internal static class ZNetDestroySpoilagePatch
 internal sealed class InventoryAddMergeState
 {
     internal bool Completed;
-    internal readonly Dictionary<ItemDrop.ItemData, int> PreviousStacks = new();
-    internal readonly Dictionary<ItemDrop.ItemData, AssignedLifetimeSnapshot> PreviousLifetimes = new();
+    internal readonly Dictionary<ItemDrop.ItemData, (int Stack, AssignedLifetimeSnapshot Lifetime)> PreviousTargets = new();
     internal bool SourceHadValidClock;
     internal bool SourceHadExpiryKey;
     internal string? OriginalSourceExpiryValue;
@@ -334,16 +333,9 @@ internal static class InventoryAddMergeTracker
 
         foreach (ItemDrop.ItemData existing in inventory.GetAllItems())
         {
-            if (existing == null)
+            if (existing != null && CanPotentiallyStack(existing, source))
             {
-                continue;
-            }
-
-            if (CanPotentiallyStack(existing, source))
-            {
-                state.PreviousStacks[existing] = existing.m_stack;
-                state.PreviousLifetimes[existing] =
-                    FreshnessRuntime.CaptureAssignedLifetime(existing);
+                state.PreviousTargets[existing] = (existing.m_stack, FreshnessRuntime.CaptureAssignedLifetime(existing));
             }
         }
 
@@ -362,10 +354,10 @@ internal static class InventoryAddMergeTracker
         bool changedAfterVanillaSave = false;
         try
         {
-            foreach (KeyValuePair<ItemDrop.ItemData, int> previous in state.PreviousStacks)
+            foreach (var previous in state.PreviousTargets)
             {
                 ItemDrop.ItemData target = previous.Key;
-                if (ReferenceEquals(target, source) || target.m_stack <= previous.Value)
+                if (ReferenceEquals(target, source) || target.m_stack <= previous.Value.Stack)
                 {
                     continue;
                 }
@@ -374,7 +366,7 @@ internal static class InventoryAddMergeTracker
                     inventory,
                     target,
                     state.SourceClockValue,
-                    state.PreviousLifetimes[target],
+                    previous.Value.Lifetime,
                     state.SourceLifetime,
                     state.SourceSpoiled);
             }
