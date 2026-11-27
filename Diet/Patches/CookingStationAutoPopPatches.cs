@@ -887,6 +887,7 @@ internal static class CookingStationAutoPopSystem
         CookingStation.ItemConversion? conversion)
     {
         if (station == null
+            || !station.m_canOvercookItems
             || conversion?.m_from == null
             || conversion.m_to == null
             || station.m_overCookedItem == null)

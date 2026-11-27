@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.16
+
+- Cooking stations now auto-eject only when food can actually burn. Frost Foundry items stay in their slots for manual collection on Valheim 1.0.30. Existing slots keep their bonus output and any Cooking experience already awarded.
+- With a compatible version of CraftFrom installed, hover over a cooking station, smelter or fermenter to see the next input and how many are available in your inventory and eligible nearby chests. Cooking slot hints also show when an item is paused, ready or burnt.
+- Reorganized the README gallery and shortened the setup and configuration guide. For multiplayer, update the server and all clients to 1.1.16 together.
+
 ## 1.1.15
 
 - Restore spoilage-aware stacking with Path of Valheiman 6.0.11 while retaining PoV's original implicit and corruption normalization. Different corruption properties remain separate; matching items can merge different food timers while preserving the shorter remaining lifetime.
