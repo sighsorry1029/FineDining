@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.17
+
+- Fixed an exception during shutdown when Valheim had already unloaded the Hammer before FineDining finished cleaning up its build pieces.
+- Reduced startup disk writes by saving configuration changes together after initialization. Existing settings and the automatic save preference are preserved.
+
 ## 1.1.16
 
 - Cooking stations now auto-eject only when food can actually burn. Frost Foundry items stay in their slots for manual collection on Valheim 1.0.30. Existing slots keep their bonus output and any Cooking experience already awarded.

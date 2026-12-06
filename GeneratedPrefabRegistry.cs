@@ -466,8 +466,13 @@ internal static class GeneratedPrefabRegistry
         if (ZNetScene.instance != null) RegisterScenePrefab(ZNetScene.instance, prefab);
     }
 
-    private static PieceTable? GetHammerTable(ObjectDB? db) =>
-        db?.GetItemPrefab("Hammer")?.GetComponent<ItemDrop>()?.m_itemData?.m_shared?.m_buildPieces;
+    private static PieceTable? GetHammerTable(ObjectDB? db)
+    {
+        // During teardown ObjectDB can still hold the managed wrapper of a destroyed Hammer.
+        GameObject? hammer = AliveOrNull(AliveOrNull(db)?.GetItemPrefab("Hammer"));
+        ItemDrop? drop = AliveOrNull(hammer?.GetComponent<ItemDrop>());
+        return AliveOrNull(drop?.m_itemData?.m_shared?.m_buildPieces);
+    }
 
     private static void ConfigureGeneratedItem(
         GameObject prefab,

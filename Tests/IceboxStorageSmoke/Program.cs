@@ -42,7 +42,14 @@ internal static class Program
     private static readonly NativeHash Hash=_=>0;
     private static readonly NativeDestroy Destroy=(_,__)=>{};
     [DllImport("mono-2.0-bdwgc.dll",CallingConvention=CallingConvention.Cdecl)] private static extern void mono_add_internal_call(string name,IntPtr method);
-    private static bool Equality(UnityEngine.Object lhs,UnityEngine.Object rhs,ref bool __result) { __result=ReferenceEquals(lhs,rhs); return false; }
+    private static UnityEngine.Object? destroyed;
+    private static bool Equality(UnityEngine.Object lhs,UnityEngine.Object rhs,ref bool __result)
+    {
+        __result=ReferenceEquals(lhs,rhs) ||
+            (ReferenceEquals(lhs,null) && ReferenceEquals(rhs,destroyed)) ||
+            (ReferenceEquals(rhs,null) && ReferenceEquals(lhs,destroyed));
+        return false;
+    }
     private static bool PrefabName(ref string __result) { __result="fd-storage-food"; return false; }
     private static bool Icebox(Container __0,ref bool __result) { __result=Containers.Values.Contains(__0); return false; }
     private static bool Loading(ref bool __result) { __result=loading; return false; }
@@ -72,6 +79,7 @@ internal static class Program
         void Patch(MethodBase method,string prefix)=>fixture.Patch(method,prefix:new HarmonyMethod(typeof(Program),prefix));
         try {
             Patch(AccessTools.Method(typeof(UnityEngine.Object),"CompareBaseObjects"),nameof(Equality));
+            CheckHammerTeardown(mod);
             Patch(AccessTools.PropertyGetter(typeof(UnityEngine.Object),"name"),nameof(PrefabName));
             Patch(AccessTools.Method(icebox,"IsIcebox",new[]{typeof(Container)}),nameof(Icebox));
             Patch(AccessTools.Method(mod.GetType("FineDining.DecayRuntime",true),"IsContainerLoading"),nameof(Loading));
@@ -115,6 +123,26 @@ internal static class Program
             Check(box.m_width==inv.GetWidth() && box.m_height==inv.GetHeight(),"container and inventory dimensions agree");
             System.Console.WriteLine("PASS "+checks+" original Mono Icebox checks; native prefab/identity/registration fixtures, no live world/server.");
         } finally { fixture.UnpatchSelf(); }
+    }
+    private static void CheckHammerTeardown(Assembly mod)
+    {
+        var db=(ObjectDB)FormatterServices.GetUninitializedObject(typeof(ObjectDB));
+        var hammer=(GameObject)FormatterServices.GetUninitializedObject(typeof(GameObject));
+        AccessTools.Field(typeof(ObjectDB),"m_itemByHash").SetValue(db,
+            new Dictionary<int,GameObject>{{"Hammer".GetStableHashCode(),hammer}});
+        var lookup=mod.GetType("FineDining.GeneratedPrefabRegistry",true)!.GetMethod("GetHammerTable",S)!;
+        try
+        {
+            destroyed=hammer;
+            Check(ReferenceEquals(db.GetItemPrefab("Hammer"),hammer) && hammer==null,
+                "fixture retains a destroyed Hammer wrapper in the original ObjectDB lookup");
+            Check(ReferenceEquals(lookup.Invoke(null,new object[]{db}),null),
+                "shutdown skips the destroyed Hammer before native component lookup");
+            destroyed=db;
+            Check(ReferenceEquals(lookup.Invoke(null,new object[]{db}),null),
+                "destroyed database has no usable Hammer table");
+        }
+        finally { destroyed=null; }
     }
     private static object? Call(string name,params object[] args)=>icebox.GetMethod(name,S)!.Invoke(null,args);
     private static ItemData Food(string name,int x,int y)=>new() { m_shared=new ItemData.SharedData{m_name=name,m_maxStackSize=50,m_maxQuality=1},m_stack=3,m_gridPos=new Vector2i(x,y),m_dropPrefab=(GameObject)FormatterServices.GetUninitializedObject(typeof(GameObject)),m_customData=new Dictionary<string,string>{{"identity",name},{"sighsorry.FineDining.ExpiryWorldTicks","-12345"}} };

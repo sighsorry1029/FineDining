@@ -36,7 +36,7 @@ namespace FineDining;
 public sealed class FineDiningPlugin : BaseUnityPlugin
 {
     internal const string ModName = "FineDining";
-    internal const string ModVersion = "1.1.16";
+    internal const string ModVersion = "1.1.17";
     internal const string Author = "sighsorry";
     internal const string ModGUID = Author + "." + ModName;
     internal const bool DefaultConfigurationLock = true;
@@ -64,17 +64,29 @@ public sealed class FineDiningPlugin : BaseUnityPlugin
     {
         Log = Logger;
         FineDiningLocalization.Initialize(this);
-        ConfigSync.AddLockingConfigEntry(BindConfigurationLock(Config));
-        PreservationConfig.Initialize(Config, ConfigSync);
-        SeasonalPreservation.Initialize(Config, ConfigSync);
-        WorldSpoilageClock.Initialize();
-        FreshnessRuntime.Initialize(Config, ConfigSync);
-        SpoilagePolicy.Initialize(Config, ConfigSync);
-        ChefResourceMapPolicy.Initialize(ConfigSync);
-        IceboxSubsystem.Initialize(this);
-        GeneratedPrefabRegistry.Initialize();
-        DietModule.Initialize(Config, ConfigSync);
-        StationModule.Initialize(Config, ConfigSync);
+        // Binding writes the entire config for each entry when automatic saving is enabled.
+        bool saveOnSet = Config.SaveOnConfigSet;
+        Config.SaveOnConfigSet = false;
+        try
+        {
+            ConfigSync.AddLockingConfigEntry(BindConfigurationLock(Config));
+            PreservationConfig.Initialize(Config, ConfigSync);
+            SeasonalPreservation.Initialize(Config, ConfigSync);
+            WorldSpoilageClock.Initialize();
+            FreshnessRuntime.Initialize(Config, ConfigSync);
+            SpoilagePolicy.Initialize(Config, ConfigSync);
+            ChefResourceMapPolicy.Initialize(ConfigSync);
+            IceboxSubsystem.Initialize(this);
+            GeneratedPrefabRegistry.Initialize();
+            DietModule.Initialize(Config, ConfigSync);
+            StationModule.Initialize(Config, ConfigSync);
+        }
+        finally
+        {
+            Config.SaveOnConfigSet = saveOnSet;
+        }
+
+        if (saveOnSet) Config.Save();
         JotunnCompatibility.Initialize();
         _harmony.PatchAll(Assembly.GetExecutingAssembly());
         AzuExtendedPlayerInventoryCompatibility.TryInstall(_harmony);
