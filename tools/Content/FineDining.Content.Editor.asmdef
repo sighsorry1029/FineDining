@@ -1,0 +1,6 @@
+{
+    "name": "FineDining.Content.Editor",
+    "includePlatforms": [ "Editor" ],
+    "overrideReferences": true,
+    "precompiledReferences": [ "assembly_valheim.dll", "assembly_utils.dll", "assembly_guiutils.dll" ]
+}

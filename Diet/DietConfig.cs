@@ -33,6 +33,7 @@ internal static class DietConfig
     internal static ConfigEntry<float> ChefRecentFoodPreferencePercent = null!;
     internal static ConfigEntry<float> CookingExperiencePerFoodEaten = null!;
     internal static ConfigEntry<int> AutoEjectGuaranteedCookingLevel = null!;
+    internal static ConfigEntry<int> CookingStationTimeReductionAtMaxCooking = null!;
     internal static ConfigEntry<float> CookingBonusChanceAtMaxCookingPercent = null!;
     internal static ConfigEntry<float> FermenterOutputBonusChanceAtMaxCookingPercent = null!;
     internal static ConfigEntry<string> CookingBonusExcludedOutputPrefabs = null!;
@@ -271,6 +272,18 @@ internal static class DietConfig
                 425,
                 new AcceptableValueRange<int>(0, 100)));
 
+        CookingStationTimeReductionAtMaxCooking = BindSynced(
+            config,
+            configSync,
+            ConfigPresentation.General,
+            "Cooking Station Time Reduction At Max Cooking",
+            60,
+            ConfigPresentation.Synced(
+                "Percent reduction in cooking time at Cooking level 100 for food on cooking stations and in ovens. Scales linearly with the skill of the player adding the food. Applies only to new insertions and preserves the time to collect cooked food before it burns. 0 disables the reduction. Cauldron crafting is unaffected.",
+                ConfigPresentation.General,
+                410,
+                new AcceptableValueRange<int>(0, 100)));
+
         CookingBonusChanceAtMaxCookingPercent = BindSynced(
             config,
             configSync,
@@ -333,6 +346,7 @@ internal static class DietConfig
         ChefRecentFoodPreferencePercent = null!;
         CookingExperiencePerFoodEaten = null!;
         AutoEjectGuaranteedCookingLevel = null!;
+        CookingStationTimeReductionAtMaxCooking = null!;
         CookingBonusChanceAtMaxCookingPercent = null!;
         FermenterOutputBonusChanceAtMaxCookingPercent = null!;
         CookingBonusExcludedOutputPrefabs = null!;
@@ -388,6 +402,8 @@ internal static class DietConfig
         CookingExperiencePerFoodEaten.Value;
     internal static int GetAutoEjectGuaranteedCookingLevel() =>
         AutoEjectGuaranteedCookingLevel.Value;
+    internal static int GetCookingStationTimeReductionAtMaxCooking() =>
+        CookingStationTimeReductionAtMaxCooking.Value;
     internal static float GetCookingBonusChanceAtMaxCookingPercent() =>
         CookingBonusChanceAtMaxCookingPercent.Value;
     internal static float GetFermenterOutputBonusChanceAtMaxCookingPercent() =>

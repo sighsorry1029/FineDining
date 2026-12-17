@@ -86,6 +86,8 @@ Mountain and Deep North biomes preserve food by default. Loose fish are also pre
 
 Eating food that gives health, stamina or eitr grants 0.15 Cooking XP by default. Higher Cooking skill improves your chance of extra output, reaching 25% for recipes and cooking stations and 20% for fermenters at level 100 by default.
 
+Food cooks faster on racks and in ovens based on the Cooking level of the player who adds it. By default, cooking takes 30% less time at level 50 and 60% less at level 100. You still have the usual time to collect food before it burns. Set `Cooking Station Time Reduction At Max Cooking` to 0 to disable this for new batches. Cauldron crafting is unchanged.
+
 For food that can burn, the auto-eject chance is set when you put it on the station. `Auto Eject Guaranteed Cooking Level` defaults to 100. Set it to 50 for a 50% chance at level 25 and guaranteed ejection at level 50, or to 0 to turn it off for new batches. Fermenters also benefit from shelter and depth. By default, full cover and 8 metres of depth each double fermentation speed, and the bonuses stack.
 
 ## Configuration

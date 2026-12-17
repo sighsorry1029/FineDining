@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Food cooks faster on racks and in ovens as the Cooking skill of the player adding it increases. By default, cooking takes 30% less time at level 50 and 60% less at level 100. You still have the full time to collect cooked food before it burns.
+- The server setting `Cooking Station Time Reduction At Max Cooking` accepts 0–100 and defaults to 60. Set it to 0 to disable the bonus. Changes apply to newly added food. Cauldron crafting and non-food items are unaffected.
+- The Icebox, Rotten Produce and Rotten Food now have their own models and icons. Cold mist spills out when you open an Icebox, continues while the lid is open and fades after you close it. Existing prefab names are unchanged.
+- Updated the bundled ServerSync for Valheim 1.0.32 to clean up temporary network resources after configuration sync. Update the server and all clients to FineDining 1.2.0 together.
+
 ## 1.1.17
 
 - Fixed an exception during shutdown when Valheim had already unloaded the Hammer before FineDining finished cleaning up its build pieces.

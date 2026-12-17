@@ -41,6 +41,7 @@ finedining_diet_tooltip_puke_chef_refresh: "<color=orange>Chef's Choice:</color>
 finedining_skill_cooking_heading: "<color=orange>FineDining</color>"
 finedining_skill_cooking_auto_eject: "On CookingStations with an overcook stage, auto-eject chance rises linearly from 0%. Cooking level for 100%:"
 finedining_skill_cooking_auto_eject_disabled: "CookingStation auto-eject is disabled for newly inserted food. Existing plans are preserved."
+finedining_skill_cooking_time_reduction: "At Cooking level 100, cooking time on racks and in ovens drops by"
 finedining_skill_cooking_bonus_output: "Configured bonus output chances scale with Cooking level."
 finedining_skill_cooking_chef_tier: "Higher Cooking favors higher-tier foods when Chef's Choice refreshes."
 finedining_skill_cooking_chef_multiplier: "Higher Cooking moves Chef's Choice rolls from the minimum toward the configured most-likely multiplier."

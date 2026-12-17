@@ -200,11 +200,12 @@ function Assert-ZipPackage(
 
 $assembly = [Reflection.Assembly]::UnsafeLoadFrom($assemblyPath)
 Assert-True ($assembly.GetName().Name -eq 'FineDining') 'Assembly name must be FineDining.'
-Assert-True ($assembly.GetName().Version -eq [Version] '1.1.16.0') 'Assembly version must be 1.1.16.0.'
+$manifestVersion = (Get-Content -LiteralPath (Join-Path $projectRoot 'Thunderstore\manifest.json') -Raw | ConvertFrom-Json).version_number
+Assert-True ($assembly.GetName().Version -eq [Version] "$manifestVersion.0") 'Assembly version must match the project manifest.'
 
 $pluginType = Get-TypeRequired $assembly 'FineDining.FineDiningPlugin'
 Assert-True ((Get-Constant $pluginType 'ModName') -eq 'FineDining') 'Plugin name must be FineDining.'
-Assert-True ((Get-Constant $pluginType 'ModVersion') -eq '1.1.16') 'Plugin version must be 1.1.16.'
+Assert-True ((Get-Constant $pluginType 'ModVersion') -eq $manifestVersion) 'Plugin version must match the project manifest.'
 Assert-True ((Get-Constant $pluginType 'Author') -eq 'sighsorry') 'Plugin author must be sighsorry.'
 Assert-True ((Get-Constant $pluginType 'ModGUID') -eq 'sighsorry.FineDining') 'Plugin GUID must be sighsorry.FineDining.'
 Assert-True ([bool](Get-Constant $pluginType 'DefaultConfigurationLock')) 'Server configuration lock must default to enabled.'
@@ -291,6 +292,7 @@ $expectedConfigEntries = @(
     [pscustomobject]@{ File = 'Plugin.cs'; Section = 'General'; Key = 'Lock Server Configuration'; Order = 500; Scope = 'Synced' },
     [pscustomobject]@{ File = 'Diet\DietConfig.cs'; Section = 'General'; Key = 'Cooking Experience per Food Eaten'; Order = 450; Scope = 'Synced' },
     [pscustomobject]@{ File = 'Diet\DietConfig.cs'; Section = 'General'; Key = 'Auto Eject Guaranteed Cooking Level'; Order = 425; Scope = 'Synced' },
+    [pscustomobject]@{ File = 'Diet\DietConfig.cs'; Section = 'General'; Key = 'Cooking Station Time Reduction At Max Cooking'; Order = 410; Scope = 'Synced' },
     [pscustomobject]@{ File = 'Diet\DietConfig.cs'; Section = 'General'; Key = 'Production Bonus Chance at Max Cooking (%)'; Order = 400; Scope = 'Synced' },
     [pscustomobject]@{ File = 'Diet\DietConfig.cs'; Section = 'General'; Key = 'Fermenter Output Bonus Chance at Max Cooking (%)'; Order = 350; Scope = 'Synced' },
     [pscustomobject]@{ File = 'Diet\DietConfig.cs'; Section = 'General'; Key = 'Production Bonus Excluded Output Prefabs'; Order = 300; Scope = 'Synced' },
@@ -1601,6 +1603,7 @@ foreach ($patchMethodContract in @(
     @('FineDining.CookingStationAutoPopRpcPatch', 'HarmonyPostfix'),
     @('FineDining.CookingStationPlannedAddPatch', 'HarmonyTranspiler'),
     @('FineDining.CookingStationSlotPlanPatch', 'HarmonyPrefix'),
+    @('FineDining.CookingStationSlotPlanPatch', 'HarmonyPostfix'),
     @('FineDining.CookingStationPlannedExperiencePatch', 'HarmonyTranspiler'),
     @('FineDining.CookingStationBonusChancePatch', 'HarmonyTranspiler'),
     @('FineDining.CookingStationAutoPopCompletionPatch', 'HarmonyPostfix'),
@@ -3992,6 +3995,7 @@ $hasFineDiningHeading = Get-MethodRequired $cookingSkillTooltipType 'HasFineDini
 $cookingHeadingToken = [string](Get-Constant $cookingSkillTooltipType 'HeadingToken')
 $cookingAutoEjectToken = [string](Get-Constant $cookingSkillTooltipType 'AutoEjectToken')
 $cookingAutoEjectDisabledToken = [string](Get-Constant $cookingSkillTooltipType 'AutoEjectDisabledToken')
+$cookingTimeToken = [string](Get-Constant $cookingSkillTooltipType 'TimeReductionToken')
 $cookingBonusOutputToken = [string](Get-Constant $cookingSkillTooltipType 'BonusOutputToken')
 $cookingChefTierToken = [string](Get-Constant $cookingSkillTooltipType 'ChefTierToken')
 $cookingChefMultiplierToken = [string](Get-Constant $cookingSkillTooltipType 'ChefMultiplierToken')
@@ -4018,8 +4022,8 @@ foreach ($tooltipCase in @(
             $bonusEnabled,
             $tierEnabled,
             $multiplierEnabled,
-            100))
-    $expectedLines = @($cookingHeadingToken, ($cookingAutoEjectToken + ' 100')) + $expectedOptionalTokens
+            100, 60))
+    $expectedLines = @($cookingHeadingToken, ($cookingAutoEjectToken + ' 100'), ($cookingTimeToken + ' 60%')) + $expectedOptionalTokens
     $expectedResult = $vanillaCookingDescription + "`n`n" + ($expectedLines -join "`n")
     Assert-True ($result -eq $expectedResult) 'Cooking skill tooltip must preserve prior text and emit enabled FineDining lines in their exact display order.'
     foreach ($optionalToken in @($cookingBonusOutputToken, $cookingChefTierToken, $cookingChefMultiplierToken, $cookingChefBothToken))
@@ -4030,14 +4034,14 @@ foreach ($tooltipCase in @(
 
     $secondPass = [string]$appendCookingSkillTooltip.Invoke(
         $null,
-        [object[]] @($result, -not $bonusEnabled, -not $tierEnabled, -not $multiplierEnabled, 0))
+        [object[]] @($result, -not $bonusEnabled, -not $tierEnabled, -not $multiplierEnabled, 0, 0))
     Assert-True ($secondPass -eq $result) 'Cooking skill tooltip append must remain idempotent even if settings change before a repeated postfix.'
     Assert-True ([regex]::Matches($result, [regex]::Escape($cookingHeadingToken)).Count -eq 1) 'Cooking skill tooltip heading must be appended exactly once.'
 }
 
 $emptyCookingTooltip = [string]$appendCookingSkillTooltip.Invoke(
     $null,
-    [object[]] @($null, $false, $false, $false, 100))
+    [object[]] @($null, $false, $false, $false, 100, 0))
 Assert-True ($emptyCookingTooltip -eq ($cookingHeadingToken + "`n" + $cookingAutoEjectToken + ' 100')) 'An empty Cooking description must not receive leading blank lines.'
 Assert-True ([bool]$matchesSkillDescription.Invoke($null, [object[]] @('$skill_cooking_description', '$skill_cooking_description'))) 'Cooking tooltip matching must accept the exact vanilla token.'
 Assert-True ([bool]$matchesSkillDescription.Invoke($null, [object[]] @($vanillaCookingDescription, '$skill_cooking_description'))) 'Cooking tooltip matching must retain compatibility with third-party suffixes.'
@@ -4485,6 +4489,7 @@ $featureDefaults = @{
     ChefMultiplierModeAtMaxCooking = [float]1.5; ChefHighTierSelectionStrength = [float]5
     CookingBonusChanceAtMaxCookingPercent = [float]25; FermenterOutputBonusChanceAtMaxCookingPercent = [float]20
     AutoEjectGuaranteedCookingLevel = 100
+    CookingStationTimeReductionAtMaxCooking = 60
 }
 try
 {
@@ -4526,6 +4531,15 @@ try
     $calculateDiminishing = Get-MethodRequired $foodRulesType 'CalculateDiminishingScale'
     $appendConfiguredCooking = Get-MethodRequired $cookingSkillTooltipType 'AppendConfigured'
     $getAutoEjectLevel = Get-MethodRequired $dietConfigType 'GetAutoEjectGuaranteedCookingLevel'
+    $reduction = $featureConfig.CookingStationTimeReductionAtMaxCooking
+    foreach ($percent in @(60, 0, 25, 100)) {
+        $reduction.Value.SetValue($reduction.Entry, $percent)
+        $text = [string]$appendConfiguredCooking.Invoke($null, [object[]] @('Original description'))
+        Assert-True ($text.Contains($cookingTimeToken) -eq ($percent -gt 0)) 'Only enabled time reduction should appear in Cooking guidance.'
+        if ($percent -gt 0) {
+            Assert-True ($text.Contains("$cookingTimeToken $percent%")) 'Cooking guidance must follow the synchronized time reduction.'
+        }
+    }
     foreach ($level in @(0, 25, 50, 100))
     {
         $featureConfig.AutoEjectGuaranteedCookingLevel.Value.SetValue($featureConfig.AutoEjectGuaranteedCookingLevel.Entry, $level)
@@ -4830,6 +4844,7 @@ Assert-True ([regex]::Matches(
 
 $resources = @($assembly.GetManifestResourceNames())
 foreach ($resource in @(
+    'FineDining.Content',
     'FineDining.Resources.Defaults.Spoilage.yml',
     'FineDining.Resources.Defaults.ResourceMap.yml',
     'FineDining.Resources.UI.FullCourseIcon.png',
@@ -4838,6 +4853,12 @@ foreach ($resource in @(
 {
     Assert-True ($resources -contains $resource) "Embedded resource is missing: $resource"
 }
+
+$content = $assembly.GetManifestResourceStream('FineDining.Content')
+try {
+    $expectedContent = Get-FileHash -LiteralPath (Join-Path $projectRoot 'assets/fd_content')
+    Assert-True ((Get-FileHash -InputStream $content).Hash -eq $expectedContent.Hash) 'The merged DLL must include the current FineDining prefab bundle.'
+} finally { $content.Dispose() }
 
 $fullCourseIconResource = $assembly.GetManifestResourceStream('FineDining.Resources.UI.FullCourseIcon.png')
 Assert-True ($null -ne $fullCourseIconResource) 'The embedded Full Course tableware icon stream is missing.'
@@ -4902,6 +4923,7 @@ foreach ($key in @(
     'finedining_skill_cooking_heading',
     'finedining_skill_cooking_auto_eject',
     'finedining_skill_cooking_auto_eject_disabled',
+    'finedining_skill_cooking_time_reduction',
     'finedining_skill_cooking_bonus_output',
     'finedining_skill_cooking_chef_tier',
     'finedining_skill_cooking_chef_multiplier',

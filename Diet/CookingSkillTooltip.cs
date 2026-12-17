@@ -115,7 +115,9 @@ internal static class CookingSkillTooltipPanel
 
             bool chefEnabled = DietConfig.IsChefChoiceEnabled();
             int autoEjectLevel = DietConfig.GetAutoEjectGuaranteedCookingLevel();
+            int timeReduction = DietConfig.GetCookingStationTimeReductionAtMaxCooking();
             if (binding.ChefChoiceEnabled != chefEnabled ||
+                binding.TimeReduction != timeReduction ||
                 binding.AutoEjectGuaranteedCookingLevel != autoEjectLevel)
             {
                 tooltip.Set(
@@ -124,6 +126,7 @@ internal static class CookingSkillTooltipPanel
                     tooltip.Anchor(),
                     tooltip.FixedPosition());
                 binding.ChefChoiceEnabled = chefEnabled;
+                binding.TimeReduction = timeReduction;
                 binding.AutoEjectGuaranteedCookingLevel = autoEjectLevel;
             }
 
@@ -203,6 +206,7 @@ internal static class CookingSkillTooltipPanel
         internal readonly string OriginalText;
         internal bool ChefChoiceEnabled;
         internal int AutoEjectGuaranteedCookingLevel;
+        internal int TimeReduction;
         internal View? View;
 
         internal Binding(SkillsDialog dialog, RectTransform panel, RectTransform row, Canvas canvas, RectTransform canvasRect, UITooltip tooltip, string originalText)
@@ -218,6 +222,7 @@ internal static class CookingSkillTooltipPanel
             OriginalText = originalText;
             ChefChoiceEnabled = DietConfig.IsChefChoiceEnabled();
             AutoEjectGuaranteedCookingLevel = DietConfig.GetAutoEjectGuaranteedCookingLevel();
+            TimeReduction = DietConfig.GetCookingStationTimeReductionAtMaxCooking();
         }
     }
 
@@ -386,6 +391,7 @@ internal static class CookingSkillTooltipText
     internal const string HeadingToken = "$finedining_skill_cooking_heading";
     internal const string AutoEjectToken = "$finedining_skill_cooking_auto_eject";
     internal const string AutoEjectDisabledToken = "$finedining_skill_cooking_auto_eject_disabled";
+    internal const string TimeReductionToken = "$finedining_skill_cooking_time_reduction";
     internal const string BonusOutputToken = "$finedining_skill_cooking_bonus_output";
     internal const string ChefTierToken = "$finedining_skill_cooking_chef_tier";
     internal const string ChefMultiplierToken = "$finedining_skill_cooking_chef_multiplier";
@@ -399,14 +405,16 @@ internal static class CookingSkillTooltipText
             DietConfig.IsChefChoiceEnabled() && DietConfig.GetChefHighTierSelectionStrength() > 0f,
             DietConfig.IsChefChoiceEnabled() &&
             DietConfig.GetChefMultiplierModeAtMaxCooking() > DietConfig.GetChefMultiplierMin(),
-            DietConfig.GetAutoEjectGuaranteedCookingLevel());
+            DietConfig.GetAutoEjectGuaranteedCookingLevel(),
+            DietConfig.GetCookingStationTimeReductionAtMaxCooking());
 
     internal static string Append(
         string? original,
         bool bonusOutputEnabled,
         bool chefTierEnabled,
         bool chefMultiplierEnabled,
-        int autoEjectGuaranteedCookingLevel)
+        int autoEjectGuaranteedCookingLevel,
+        int timeReduction)
     {
         original ??= string.Empty;
         if (original.IndexOf(HeadingToken, StringComparison.Ordinal) >= 0)
@@ -422,6 +430,10 @@ internal static class CookingSkillTooltipText
         else
         {
             extra.Append('\n').Append(AutoEjectDisabledToken);
+        }
+        if (timeReduction > 0)
+        {
+            extra.Append('\n').Append(TimeReductionToken).Append(' ').Append(timeReduction).Append('%');
         }
         if (bonusOutputEnabled)
         {

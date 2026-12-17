@@ -124,7 +124,7 @@ try {
         }
     }
     if ($plugin.MainModule.AssemblyReferences.Name -contains 'Jotunn') { throw 'Jotunn must not be a required assembly.' }
-    $buffer = @(Get-AllTypes $plugin.MainModule.Types | Where-Object FullName -eq 'ServerSync.ConfigSync/SendConfigsAfterLogin/BufferingSocket')
+    $buffer = @(Get-AllTypes $plugin.MainModule.Types | Where-Object FullName -eq 'ServerSync.ConfigSync/SendConfigsAfterLoginV2/BufferingSocket')
     if ($buffer.Count -ne 1) { throw 'Merged ServerSync BufferingSocket is missing.' }
     $send = @($buffer[0].Methods | Where-Object Name -eq 'Send')
     $bufferedMessages = @($send.Body.Instructions | Where-Object { $_.OpCode.Code -eq 'Ldstr' } | ForEach-Object Operand)
@@ -193,11 +193,14 @@ try {
             'ZNet|m_adminList|SyncedList', 'ZNet|m_connectionStatus|ZNet/ConnectionStatus',
             'ZNetPeer|m_socket|ISocket', 'ZRpc|m_socket|ISocket',
             'ZPlayFabSocket|m_remotePlayerId|System.String',
+            'ZPlayFabSocket|m_zlibWorkQueue|PlayFabZLibWorkQueue',
             'ZRoutedRpc|m_peers|System.Collections.Generic.List`1<ZNetPeer>',
             'ZRpc|m_functions|System.Collections.Generic.Dictionary`2<System.Int32,ZRpc/RpcMethodBase>'
         )) {
             $parts = $spec.Split('|')
-            if ((Get-Field ($game.MainModule.GetType($parts[0])) $parts[1]).FieldType.FullName -ne $parts[2]) {
+            $field = Get-Field ($game.MainModule.GetType($parts[0])) $parts[1]
+            if ($field.FieldType.FullName -ne $parts[2] -or
+                ($parts[0] -eq 'ZPlayFabSocket' -and ($field.IsStatic -or $field.DeclaringType.FullName -ne $parts[0]))) {
                 throw "ServerSync reflection field mismatch: $spec"
             }
         }

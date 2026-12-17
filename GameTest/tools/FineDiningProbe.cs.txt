@@ -1,0 +1,486 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace ValheimGameTest;
+
+internal static class FineDiningProbe
+{
+    internal const string Box = "FineDining_Icebox";
+    internal const string Rack = "piece_cookingstation";
+    private const string Food = "FineDining_RottenFood", Produce = "FineDining_RottenProduce";
+
+    private static void Require(bool valid, string what)
+    {
+        if (!valid) throw new InvalidDataException(what);
+    }
+
+    internal static void CheckCooking(GameObject actor, BepInEx.BaseUnityPlugin plugin)
+    {
+        var player = Player.m_localPlayer;
+        var config = plugin.Config;
+        var reduction = config["1 - General", "Cooking Station Time Reduction At Max Cooking"];
+        Require((int)reduction.BoxedValue==60, "Run the cooking probe with default settings");
+        var update = HarmonyLib.AccessTools.DeclaredMethod(typeof(CookingStation), "UpdateCooking");
+        var station = actor.GetComponent<CookingStation>();
+        var view = station.GetComponent<ZNetView>();
+        var zdo = view.GetZDO();
+        Require(view.IsOwner() && station.m_conversion.Any(c=>c.m_from.name=="DeerMeat" && c.m_cookTime==25),
+            "Expected stock 25-second deer meat rack");
+
+        // Exercise the original game tick, controlling only elapsed time and fuel.
+        station.CancelInvoke("UpdateCooking");
+        station.m_requireFire=false;
+        station.m_useFuel=station.m_useFueldWhileEmpty=true;
+        void Advance(int seconds)
+        {
+            zdo.Set(ZDOVars.s_startTime, ZNet.instance.GetTime().AddSeconds(-seconds).Ticks);
+            update.Invoke(station,null);
+        }
+        void Insert(CookingStation target, int level, string input = "DeerMeat")
+        {
+            player.GetSkills().ResetSkill(Skills.SkillType.Cooking);
+            if (level>0) player.GetSkills().CheatRaiseSkill("Cooking",level,false);
+            Require(Mathf.Approximately(player.GetSkillFactor(Skills.SkillType.Cooking),level/100f),"Cooking level");
+            var item = player.GetInventory().AddItem(input,1,1,0,0L,"",false);
+            Require(item!=null && (target.m_addFoodSwitch
+                ? target.m_addFoodSwitch.UseItem(player,item) : target.UseItem(player,item)),"UseItem "+input);
+        }
+        void Expect(int slot, string name, float elapsed)
+        {
+            string key="slot"+slot;
+            Require(zdo.GetString(key)==name && Mathf.Abs(zdo.GetFloat(key)-elapsed)<.05f,
+                $"Slot {slot} expected {name} {elapsed}s, got {zdo.GetString(key)} {zdo.GetFloat(key)}s");
+        }
+
+        // Suppress ejection at insertion so both the done and burnt phases are observable.
+        station.m_canOvercookItems=false;
+        Insert(station,100);
+        Insert(station,0);
+        station.m_canOvercookItems=true;
+        Advance(5);
+        Expect(0,"DeerMeat",15);
+        Expect(1,"DeerMeat",0);
+        zdo.Set(ZDOVars.s_fuel,10f);
+        Advance(9);
+        Expect(0,"DeerMeat",24);
+        Advance(2);
+        Expect(0,"CookedDeerMeat",26);
+        Expect(1,"DeerMeat",11);
+        Advance(23);
+        Expect(0,"CookedDeerMeat",49);
+        Expect(1,"CookedDeerMeat",34);
+        Advance(2);
+        Expect(0,"Coal",51);
+        Expect(1,"CookedDeerMeat",36);
+        SmokeHost.Log("COOKING verified two slots at levels 100/0, pause, done at 10s and 25s, full burn window");
+
+        // A fresh station exercises live settings and the normal auto-eject path.
+        var second = Object.Instantiate(ZNetScene.instance.GetPrefab(Rack),
+            actor.transform.position + Vector3.right*3,actor.transform.rotation).GetComponent<CookingStation>();
+        second.m_requireFire=false;
+        second.CancelInvoke("UpdateCooking");
+        var other = second.GetComponent<ZNetView>().GetZDO();
+        Insert(second,50);
+        Require(Mathf.Approximately(other.GetFloat("slot0"),7.5f),"Level 50 time reduction");
+        if (ZNet.instance.IsServer())
+        {
+            bool save = config.SaveOnConfigSet;
+            config.SaveOnConfigSet=false;
+            try
+            {
+                reduction.BoxedValue=0;
+                Insert(second,100);
+                Require(other.GetString("slot1")=="DeerMeat" && other.GetFloat("slot1")==0f &&
+                    Mathf.Approximately(other.GetFloat("slot0"),7.5f),"Disable for new insertions only");
+            }
+            finally { reduction.BoxedValue=60; config.SaveOnConfigSet=save; }
+
+            void CheckStation(string prefab, int offset, float expected)
+            {
+                var target = Object.Instantiate(ZNetScene.instance.GetPrefab(prefab),
+                    actor.transform.position+Vector3.forward*offset,actor.transform.rotation).GetComponent<CookingStation>();
+                target.m_requireFire=false;
+                target.CancelInvoke("UpdateCooking");
+                var recipe=target.m_conversion.First();
+                Require(recipe.m_cookTime==50,"Expected a 50-second recipe on "+prefab);
+                Insert(target,100,recipe.m_from.name);
+                var stored=target.GetComponent<ZNetView>().GetZDO();
+                Require(stored.GetString("slot0")==recipe.m_from.name && Mathf.Approximately(stored.GetFloat("slot0"),expected),
+                    prefab+" progress "+stored.GetFloat("slot0"));
+                SmokeHost.Log($"COOKING verified {prefab} {recipe.m_to.name} initial progress {expected}s");
+            }
+            CheckStation("piece_oven",4,30f);
+            CheckStation("piece_FrostFoundry",-4,0f);
+        }
+        else
+        {
+            Insert(second,100);
+            second.m_useFuel=true;
+            other.Set(ZDOVars.s_fuel,10f);
+            other.Set(ZDOVars.s_startTime,ZNet.instance.GetTime().AddSeconds(-11).Ticks);
+            update.Invoke(second,null);
+            Require(other.GetString("slot1")=="" && other.GetString("slot0")=="DeerMeat","Accelerated auto-eject");
+            ZDOMan.instance.ForceSendZDO(other.m_uid);
+        }
+        SmokeHost.Log("COOKING verified level 50 and "+(ZNet.instance.IsServer()?"live disable":"accelerated auto-eject"));
+    }
+
+    internal static void CheckCookingReplication()
+    {
+        var racks = new List<ZDO>();
+        int index = 0;
+        while (!ZDOMan.instance.GetAllZDOsWithPrefabIterative(Rack,racks,ref index)) { }
+        Require(racks.Any(z=>z.GetString("slot0")=="DeerMeat" && Mathf.Abs(z.GetFloat("slot0")-18.5f)<.05f
+            && z.GetString("slot1")==""), "Replicated level 50 progress after level 100 auto-eject");
+        SmokeHost.Log("COOKING verified slot progress on the dedicated server");
+    }
+
+    internal static void CheckRegistry()
+    {
+        var db = ObjectDB.instance;
+        var scene = ZNetScene.instance;
+        var box = scene.GetPrefab(Box);
+        var piece = box.GetComponent<Piece>();
+        var storage = box.GetComponent<Container>();
+        var wear = box.GetComponent<WearNTear>();
+        SmokeHost.Log($"ICEBOX station={piece.m_craftingStation?.name} category={piece.m_category} usage={piece.m_usage} privacy={storage.m_privacy} discover={storage.m_discoverStat} HP={wear.m_health} damage={wear.m_damages.m_blunt} bkg={storage.m_bkg?.name} layer={box.layer}");
+        SmokeHost.Log("EFFECTS "+string.Join(",", new[]{piece.m_placeEffect,storage.m_openEffects,storage.m_closeEffects,wear.m_hitEffect,wear.m_destroyedEffect}.SelectMany(e=>e.m_effectPrefabs).Select(f=>f.m_prefab.name)));
+        Require(new[]{piece.m_placeEffect,storage.m_openEffects,storage.m_closeEffects,wear.m_hitEffect,wear.m_destroyedEffect}
+            .Select(e=>e.m_effectPrefabs.Length).SequenceEqual(new[]{2,1,1,1,2}),"Icebox effects");
+        Require(piece.m_craftingStation && piece.m_craftingStation.name == "piece_workbench" &&
+            piece.m_usage == (Piece.UsageTagFlags.Furniture | Piece.UsageTagFlags.Storage) &&
+            piece.m_category == Piece.PieceCategory.Misc && piece.m_icon && piece.m_enabled &&
+            db.GetItemPrefab("Hammer").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces.m_pieces
+                .Count(p=>p && p.name==Box)==1, "Hammer and Icebox dependencies");
+        Require(wear.m_health==1000 && wear.m_snow && storage.m_checkGuardStone &&
+            storage.m_privacy==Container.PrivacySetting.Public && storage.m_width==8 && storage.m_height==4 &&
+            box.GetComponent<ZNetView>().m_type==ZDO.ObjectType.Solid, "Icebox behavior");
+        foreach (var name in new[]{Box, Produce, Food})
+        {
+            var go = scene.GetPrefab(name);
+            Require(go && go.GetComponent<ZNetView>().m_persistent, name + " persistent network prefab");
+            var col = go.GetComponentInChildren<Collider>();
+            SmokeHost.Log($"PREFAB {name} {go.GetComponent<ZNetView>().m_type} {col.GetType().Name} {col.name} {col.transform.lossyScale:F4}");
+            bool graphics = SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null && !ZNet.instance.IsDedicated();
+            var visuals = go.GetComponentsInChildren<MeshRenderer>(true).Where(r=>r != wear.m_snow).ToArray();
+            Require(visuals.Length == (graphics ? name == Box ? 3 : 1 : 0), "Renderer count for " + name);
+            Require(visuals.All(r=> r.sharedMaterial && r.sharedMaterial.shader.isSupported &&
+                r.sharedMaterial.shader.name=="FineDining/ColdStore" && r.sharedMaterial.mainTexture), "Material on " + name);
+            if (name == Box)
+            {
+                var envelope = ((MeshCollider)col).sharedMesh;
+                Require(envelope.isReadable && envelope.triangles.Length==84*3,
+                    "Runtime NavMesh can read the Icebox collision envelope");
+                var systems = box.GetComponentsInChildren<ParticleSystem>(true);
+                Require(systems.Length == (graphics ? 5 : 0) && systems.Sum(p=>p.main.maxParticles) <= 40,
+                    "Client-only Icebox emitters");
+                Require(systems.All(p => {
+                    var m = p.GetComponent<ParticleSystemRenderer>().sharedMaterial;
+                    return m && m.shader.name=="FineDining/ColdMist" && m.shader.isSupported && m.mainTexture;
+                }), "Cold mist material");
+                SmokeHost.Log($"ICEBOX graphics={graphics} mistSystems={systems.Length}");
+                continue;
+            }
+            var drop = go.GetComponent<ItemDrop>();
+            var shared = drop.m_itemData.m_shared;
+            var effect = shared.m_consumeStatusEffect;
+            bool food = name == Food;
+            Require(shared.m_maxStackSize==(food?20:50) && shared.m_weight==(food?.5f:.3f) &&
+                shared.m_autoStack && drop.m_autoPickup && drop.m_autoDestroy && shared.m_icons[0] &&
+                shared.m_food==0 && shared.m_itemType==ItemDrop.ItemData.ItemType.Consumable &&
+                (bool)ItemStand.GetAttachPrefab(go)==food && effect.m_ttl==(food?10:5) && go.GetComponent<ZSyncTransform>(),
+                "Drop behavior for "+name);
+            SmokeHost.Log($"ITEM {name} stack={shared.m_maxStackSize} weight={shared.m_weight} effect={effect.name}/{effect.m_ttl} auto={drop.m_autoPickup} stand={ItemStand.GetAttachPrefab(go)?.name} icon={shared.m_icons[0].name}");
+            Require(go == db.GetItemPrefab(name) && drop.m_itemData.m_dropPrefab == go &&
+                db.GetStatusEffect(effect.NameHash()) == effect, name + " database bindings");
+        }
+    }
+
+    internal static IEnumerator CheckReplication(bool server, string folder)
+    {
+        if (server)
+        {
+            var boxes = new List<ZDO>();
+            int index = 0;
+            while (!ZDOMan.instance.GetAllZDOsWithPrefabIterative(Box,boxes,ref index)) { }
+            Require(boxes.Count == 1, "Exactly one replicated box");
+            var stored = boxes.Single();
+            CheckStored(stored);
+            SmokeHost.Log("Verified replicated Icebox inventory on server");
+
+            // A separate transient server-owned ZDO supplies the open flag of a
+            // remote user. Do not claim or modify the client's stored container.
+            var remote = ZDOMan.instance.CreateNewZDO(stored.GetPosition()+Vector3.right*3,stored.GetPrefab());
+            remote.SetPrefab(stored.GetPrefab());
+            remote.SetType(stored.Type);
+            remote.SetRotation(stored.GetRotation());
+            remote.Set(ZDOVars.s_inUse,1);
+            ZDOMan.instance.ForceSendZDO(remote.m_uid);
+            yield return new WaitForSeconds(4);
+            Require(remote.IsOwner() && !remote.Persistent && remote.GetInt(ZDOVars.s_inUse)==1, "Server-owned test box");
+            remote.Set(ZDOVars.s_inUse,0);
+            ZDOMan.instance.ForceSendZDO(remote.m_uid);
+            SmokeHost.Log("Sent open and closed states for observer");
+            yield break;
+        }
+
+        Container observed = null;
+        for (int i=0; i<16 && !observed; i++)
+        {
+            yield return new WaitForSeconds(.2f);
+            observed = Object.FindObjectsByType<Container>(FindObjectsSortMode.None).FirstOrDefault(c =>
+                c.m_name=="$finedining_icebox" && !c.IsOwner() && c.m_open.activeSelf);
+        }
+        Require(observed, "Non-owner sees open lid");
+        var mist = observed.GetComponentsInChildren<ParticleSystem>(true);
+        yield return new WaitForSeconds(.68f);
+        Require(!observed.IsOwner() && mist.Any(p=>p.particleCount>0), "Non-owner sees mist");
+        if (folder!=null) Capture(observed.gameObject,folder,"flow-remote");
+        for (int i=0; i<30 && observed.m_open.activeSelf; i++) yield return new WaitForSeconds(.2f);
+        Require(!observed.IsOwner() && observed.m_closed.activeSelf && !mist.Any(p=>p.isEmitting), "Remote close");
+        yield return new WaitForSeconds(1.9f);
+        Require(mist.All(p=>!p.IsAlive()), "Remote mist cleared");
+        SmokeHost.Log("Verified non-owner Icebox open, mist, close and fade from replicated state");
+    }
+
+    static void CheckStored(ZDO zdo)
+    {
+        var copy = new Inventory("probe", null, 8, 4);
+        var bytes = zdo.GetByteArray(ZDOVars.s_items);
+        Require(bytes != null && bytes.Length>0, "Stored ZDO inventory");
+        copy.Load(new ZPackage(bytes));
+        Require(copy.GetAllItems().Count == 2 && copy.GetAllItems().Single(i=>i.m_dropPrefab.name==Food).m_stack == 3 &&
+            copy.GetAllItems().Single(i=>i.m_dropPrefab.name==Produce).m_stack == 5, "Restored item identity and count");
+    }
+
+    // Use the loaded mod's real policy and replacement path. Only the passage of time is skipped.
+    static void StoreExpired(Assembly mod, Inventory target, string source, string replacement, int count)
+    {
+        var scratch = new Inventory("expiry", null, 2, 1);
+        Require(scratch.AddItem(ObjectDB.instance.GetItemPrefab(source),count), "Seed " + source);
+        var item = scratch.GetAllItems().Single();
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var policy = mod.GetType("FineDining.SpoilagePolicy",true).GetMethod("Resolve",flags);
+        var expire = mod.GetType("FineDining.DecayRuntime",true).GetMethod("ExpireItem",flags);
+        var rule = policy.Invoke(null,new object[]{item});
+        Require((bool)expire.Invoke(null,new object[]{scratch,item,rule}), "Expire " + source);
+        var result = scratch.GetAllItems().Single();
+        Require(result.m_dropPrefab==ObjectDB.instance.GetItemPrefab(replacement) && result.m_stack==count,
+            "Unexpected expiry of " + source + " into " + result.m_dropPrefab.name);
+        target.MoveItemToThis(scratch,result);
+        Require(scratch.GetAllItems().Count==0, "Source empty after transfer");
+        SmokeHost.Log($"EXPIRY {source} -> {replacement} x{count}");
+    }
+
+    internal static IEnumerator Check(GameObject instance, string folder, Assembly mod)
+    {
+        var db = ObjectDB.instance;
+        var player = Player.m_localPlayer;
+        var piece = ZNetScene.instance.GetPrefab(Box).GetComponent<Piece>();
+        // Exercise the game's available-piece sets with an explicitly known recipe in a scratch table.
+        var table = new GameObject("Test Hammer").AddComponent<PieceTable>();
+        table.m_pieces.AddRange(db.GetItemPrefab("Hammer").GetComponent<ItemDrop>().m_itemData.m_shared.m_buildPieces.m_pieces);
+        table.UpdateAvailable(new HashSet<string>{piece.m_name},player,false,false);
+        Require(table.m_availablePieces.Contains(piece) && table.GetPieceIndex(piece,out var cell,out var category)
+            && category == Piece.PieceCategory.Misc && table.GetPiece(category,cell)==piece, "All and Misc lists");
+        Object.Destroy(table.gameObject);
+        var c = instance.GetComponent<Container>();
+        var collider = instance.GetComponentInChildren<Collider>();
+        SmokeHost.Log($"PLACED bounds={collider.bounds.size:F4} center={collider.bounds.center-instance.transform.position:F4} owner={c.IsOwner()}");
+        Require(c.IsOwner(), "placed box owner");
+        Require((collider.bounds.size-new Vector3(1.837f,1.0693f,.9522f)).magnitude < .002f &&
+            (collider.bounds.center-instance.transform.position-new Vector3(0,.5325f,.0025f)).magnitude < .002f,
+            "Icebox shape or pivot changed");
+        var inventory = c.GetInventory();
+        StoreExpired(mod, inventory, "Carrot", Produce, 5);
+        StoreExpired(mod, inventory, "QueensJam", Food, 3);
+        CheckStored(instance.GetComponent<ZNetView>().GetZDO());
+        if (folder != null) Capture(instance,folder,"box");
+        var wear = instance.GetComponent<WearNTear>();
+        wear.ChangeSnow(1);
+        // MaterialMan commits the queued snow displacement in the next Update.
+        yield return null;
+        Require(wear.m_snow.gameObject.activeInHierarchy, "Snow cover");
+        var properties = new MaterialPropertyBlock();
+        wear.m_snow.GetPropertyBlock(properties);
+        Require(properties.GetFloat("_SnowLevel")>.95f,"Visible snow displacement");
+        if (folder != null) Capture(instance,folder,"snow");
+        var mist = instance.GetComponentsInChildren<ParticleSystem>(true);
+        var breath = mist.Single(p=>!p.main.loop);
+        int Count() => mist.Sum(p=>p.particleCount);
+        Require(!mist.Any(p=>p.isPlaying) && Count()==0, "Mist before opening");
+        c.SetInUse(true);
+        Require(c.m_open.activeSelf && !c.m_closed.activeSelf && !wear.m_snow.gameObject.activeInHierarchy, "open");
+        yield return new WaitForSeconds(.32f);
+        int initial = Count();
+        Require(breath.particleCount>0 && initial>breath.particleCount && initial<=40, "Cold mist on opening");
+        if (folder != null) Capture(instance,folder,"open");
+        yield return new WaitForSeconds(2.35f);
+        int steady = Count();
+        Require(!breath.IsAlive() && steady<=40 && mist.Where(p=>p!=breath).All(p=>p.particleCount>0),
+            "Continuous icebox flow without repeating the burst");
+        if (folder != null) Capture(instance,folder,"flow");
+        c.SetInUse(false);
+        Require(!c.m_open.activeSelf && c.m_closed.activeSelf, "closed");
+        yield return new WaitForSeconds(.16f);
+        int residual = Count();
+        Require(!mist.Any(p=>p.isEmitting) && residual>0 && residual<=steady, "Fade after close");
+        wear.ChangeSnow(-1);
+        Require(!wear.m_snow.gameObject.activeInHierarchy, "Snow removed");
+        c.SetInUse(true);
+        yield return new WaitForSeconds(.28f);
+        Require(breath.particleCount>0 && Count()<=40, "Reopen during fade");
+        c.SetInUse(false);
+        yield return new WaitForSeconds(1.9f);
+        Require(!mist.Any(p=>p.IsAlive()) && Count()==0, "Mist cleared after closing");
+        SmokeHost.Log($"MIST open={initial} steady={steady} fading={residual} reopened=true closed={Count()}");
+        if (folder!=null && ZNet.instance.IsServer() && Environment.GetEnvironmentVariable("FINEDINING_ICEBOX_VIDEO")=="1")
+        {
+            var movie = Film(c,folder);
+            while (movie.MoveNext()) yield return movie.Current;
+            Require(!c.m_open.activeSelf && Count()==0, "Closed at end of recording");
+        }
+        var drops = new List<ItemDrop>();
+        foreach (var name in new[]{Produce,Food})
+        {
+            var model = db.GetItemPrefab(name);
+            var p = instance.transform.TransformPoint(new Vector3(name==Food?.355f:-.355f,1.036f,0));
+            var orientation = instance.transform.rotation * Quaternion.Euler(0,name==Food?-90:0,0);
+            var drop = ItemDrop.DropItem(model.GetComponent<ItemDrop>().m_itemData,2,p,orientation);
+            Require(drop.m_itemData.m_dropPrefab == db.GetItemPrefab(name), "spawn identity " + name);
+            drops.Add(drop);
+            if (folder != null) Capture(drop.gameObject,folder,name);
+        }
+        if (folder != null) Capture(instance,folder,"collection");
+        yield return new WaitForSeconds(.9f);
+        var bag = player.GetInventory();
+        foreach (var drop in drops)
+        {
+            var shared = drop.m_itemData.m_shared;
+            var effect = shared.m_consumeStatusEffect;
+            Require(drop.CanPickup() && bag.CountItems(shared.m_name)==0, "Pickup preconditions");
+            drop.Pickup(player);
+            var item = bag.GetItem(shared.m_name);
+            Require(item != null && item.m_stack==2 && item.m_dropPrefab==db.GetItemPrefab(item.m_dropPrefab.name), "Pickup count");
+            Require(player.ConsumeItem(bag,item) && bag.CountItems(shared.m_name)==1 &&
+                player.GetSEMan().HaveStatusEffect(effect.NameHash()), "Consume one and apply " + effect.name);
+            player.GetSEMan().RemoveStatusEffect(effect.NameHash(),true);
+        }
+        yield return new WaitForSeconds(.3f);
+        Require(drops.All(d=>!d),"No dropped copies after pickup");
+        SmokeHost.Log("Verified Hammer lists, Icebox lid, snow, persisted inventory, two drops, pickup and consumption");
+    }
+
+    sealed class Shot : IDisposable
+    {
+        readonly Camera camera;
+        readonly RenderTexture target;
+        readonly Texture2D pixels;
+
+        internal Shot(int width, int height)
+        {
+            camera = new GameObject("ContentCamera").AddComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.Skybox;
+            camera.cullingMask = ~LayerMask.GetMask("UI","UI_inventory","UI_priority","map","map0","map1");
+            camera.fieldOfView = 28;
+            camera.useOcclusionCulling = false;
+            camera.farClipPlane = 150;
+            target = new RenderTexture(width,height,24) { antiAliasing = 4 };
+            camera.targetTexture = target;
+            pixels = new Texture2D(width,height,TextureFormat.RGB24,false);
+        }
+
+        internal Texture2D Render(GameObject go, Vector3 focus, Vector3 offset, float distance)
+        {
+            camera.transform.position = focus + go.transform.TransformDirection(offset.normalized) * distance;
+            camera.transform.LookAt(focus);
+            camera.nearClipPlane = distance * .62f;
+            var old = RenderTexture.active;
+            try
+            {
+                camera.Render();
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0,0,target.width,target.height),0,0,false);
+                return pixels;
+            }
+            finally { RenderTexture.active = old; }
+        }
+
+        public void Dispose()
+        {
+            camera.targetTexture = null;
+            target.Release();
+            Object.Destroy(target);
+            Object.Destroy(pixels);
+            Object.Destroy(camera.gameObject);
+        }
+    }
+
+    static void Capture(GameObject go, string folder, string name)
+    {
+        Vector3 t = go.GetComponentInChildren<Collider>().bounds.center;
+        bool box = go.GetComponent<Piece>();
+        var offset = box ? new Vector3(-.45f,.48f,1) : new Vector3(-.12f,.53f,1);
+        if (!box && name==Food) offset = new Vector3(1,.53f,.12f);
+        bool wide = name=="open" || name=="flow" || name=="flow-remote" || name=="collection";
+        if (wide) t.y += .112f;
+        if (name==Food) t.y += .063f;
+        float d = box ? wide ? 4.48f : 4.04f : 1.12f;
+        using var shot = new Shot(1440,960);
+        File.WriteAllBytes(Path.Combine(folder,name+".png"),shot.Render(go,t,offset,d).EncodeToPNG());
+    }
+
+    // Opt in only for filming in the disposable local host. Stream the actual game
+    // frames directly to the manager's encoder so each run keeps just the final clip.
+    static IEnumerator Film(Container box, string folder)
+    {
+        const int width=1620, height=1080, fps=30, frames=8*fps;
+        var ffmpeg = Path.GetFullPath(Path.Combine(folder, @"..\..\..\..\ValheimTestManager\tools\ffmpeg\ffmpeg.exe"));
+        if (!File.Exists(ffmpeg)) throw new FileNotFoundException(ffmpeg);
+        using var shot = new Shot(width,height);
+        using var encoder = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+            FileName=ffmpeg, WorkingDirectory=folder, UseShellExecute=false, CreateNoWindow=true,
+            WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden, RedirectStandardInput=true,
+            Arguments=$"-hide_banner -loglevel error -n -f rawvideo -pix_fmt rgb24 -s {width}x{height} -r {fps} -i pipe:0 " +
+                "-vf vflip,scale=out_color_matrix=bt709 -an -c:v libx264 -threads 4 -crf 15 -preset fast " +
+                "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -pix_fmt yuv420p -movflags +faststart Icebox-Mist.mp4"
+        });
+        var focus = box.GetComponentInChildren<Collider>().bounds.center + .135f*Vector3.up;
+        var buffer = new byte[width*height*3];
+        float previous = Time.captureDeltaTime;
+        try
+        {
+            Time.captureFramerate=fps;
+            var output = encoder.StandardInput.BaseStream;
+            for (int i=0; i<frames; i++)
+            {
+                if (i==24) box.SetInUse(true);
+                if (i==173) box.SetInUse(false);
+                yield return null;
+                // Return to the initial framing for looping previews.
+                float pan = .5f - .5f * Mathf.Cos(2*Mathf.PI*i/(frames-1));
+                var offset = new Vector3(-.29f-.23f*pan,.54f-.055f*pan,1);
+                var pixels = shot.Render(box.gameObject,focus,offset,4.56f);
+                pixels.GetRawTextureData<byte>().CopyTo(buffer);
+                output.Write(buffer,0,buffer.Length);
+                if (i==40 || i==124)
+                    File.WriteAllBytes(Path.Combine(folder,i==40?"opening.png":"flowing.png"),pixels.EncodeToPNG());
+            }
+        }
+        finally
+        {
+            Time.captureDeltaTime=previous;
+            if (box && box.m_open.activeSelf) box.SetInUse(false);
+            encoder.StandardInput.Close();
+        }
+        if (!encoder.WaitForExit(30000) || encoder.ExitCode!=0) throw new IOException("Icebox video encoding failed");
+        SmokeHost.Log($"FILM Icebox-Mist.mp4 {width}x{height} {frames} frames at {fps} fps");
+    }
+}

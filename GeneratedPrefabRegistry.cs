@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Reflection;
 using UnityEngine;
+using UnityEngine.Rendering;
 using HarmonyLib;
 
 namespace FineDining;
@@ -20,42 +21,25 @@ internal static class GeneratedPrefabRegistry
     internal const string RottenFoodNameToken = "$finedining_rotten_food";
     internal const string RottenFoodDescriptionToken = "$finedining_rotten_food_description";
 
-    private const string IceboxSourcePrefabName = "piece_chest";
-    private const string RottenProduceSourcePrefabName = "Resin";
-    private const string RottenFoodSourcePrefabName = "BreadDough";
     private const string PukeSourceItemPrefabName = "RottenMeat";
     private const string PukeSourceStatusEffectName = "Puke";
     private const string GeneratedPukeStatusEffectCategory = "FineDining_Puke";
     private const float RottenProducePukeDurationSeconds = 5f;
     private const float RottenFoodPukeDurationSeconds = 10f;
-    private const string IceboxMaterialName = "antifreezegland";
-    private const string RottenMaterialName = "LoxMeatRotten";
-    private const float IceboxHealth = 1000f;
-
-    private static readonly MethodInfo? MemberwiseCloneMethod = typeof(object).GetMethod(
-        "MemberwiseClone",
-        BindingFlags.Instance | BindingFlags.NonPublic);
 
     private static readonly HashSet<string> ReportedProblems = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> RenderedIcons = new(StringComparer.Ordinal);
+    private static AssetBundle? _content;
 
     private static GameObject? _iceboxPrefab;
     private static GameObject? _rottenProducePrefab;
     private static GameObject? _rottenFoodPrefab;
     private static SE_Puke? _rottenProducePukeStatusEffect;
     private static SE_Puke? _rottenFoodPukeStatusEffect;
-    private static Sprite? _iceboxIcon;
-    private static Sprite? _rottenProduceIcon;
-    private static Sprite? _rottenFoodIcon;
-    private static Material? _iceboxMaterial;
-    private static Material? _rottenMaterial;
     private static bool _initialized;
     private static bool _registering;
-    private static bool _materialsSearched;
     private static GameObject? _prefabRoot;
     private static readonly HashSet<ObjectDB> Databases = new();
     private static readonly HashSet<ZNetScene> Scenes = new();
-    private static readonly HashSet<Sprite> OwnedIcons = new();
     private static readonly AccessTools.FieldRef<StatusEffect, int> EffectNameHash =
         AccessTools.FieldRefAccess<StatusEffect, int>("m_nameHash");
 
@@ -101,22 +85,12 @@ internal static class GeneratedPrefabRegistry
                 if (db != null) db.m_StatusEffects.RemoveAll(item => ReferenceEquals(item, effect));
             UnityEngine.Object.Destroy(effect);
         }
-        foreach (Sprite icon in OwnedIcons)
-        {
-            if (icon == null) continue;
-            UnityEngine.Object.Destroy(icon.texture);
-            UnityEngine.Object.Destroy(icon);
-        }
         if (_prefabRoot != null) UnityEngine.Object.Destroy(_prefabRoot);
         _prefabRoot = _iceboxPrefab = _rottenProducePrefab = _rottenFoodPrefab = null;
         _rottenProducePukeStatusEffect = _rottenFoodPukeStatusEffect = null;
-        _iceboxIcon = _rottenProduceIcon = _rottenFoodIcon = null;
-        _iceboxMaterial = _rottenMaterial = null;
-        _materialsSearched = false;
+        UnloadContent();
         Databases.Clear();
         Scenes.Clear();
-        OwnedIcons.Clear();
-        RenderedIcons.Clear();
         ReportedProblems.Clear();
     }
 
@@ -125,14 +99,12 @@ internal static class GeneratedPrefabRegistry
         objectDb ??= ObjectDB.instance;
         if (!_initialized || _registering || objectDb == null) return;
         _registering = true;
-        _materialsSearched = false;
         Databases.RemoveWhere(db => db == null);
         Scenes.RemoveWhere(scene => scene == null);
         Databases.Add(objectDb);
         if (ZNetScene.instance != null) Scenes.Add(ZNetScene.instance);
         try
         {
-
             _rottenProducePukeStatusEffect = AliveOrNull(_rottenProducePukeStatusEffect) ?? CreatePukeStatusEffect(
                 objectDb, RottenProducePukeStatusEffectName,
                 RottenProducePukeDurationSeconds);
@@ -140,89 +112,52 @@ internal static class GeneratedPrefabRegistry
                 objectDb, RottenFoodPukeStatusEffectName,
                 RottenFoodPukeDurationSeconds);
 
-            if ((object?)_rottenProducePukeStatusEffect != null)
-            {
-                _rottenProducePrefab = AliveOrNull(_rottenProducePrefab) ?? CreateGeneratedItem(
-                    objectDb, SpoilageDefaults.RottenProducePrefabName,
-                    RottenProduceSourcePrefabName,
-                    RottenProduceNameToken,
-                    RottenProduceDescriptionToken,
-                    _rottenProducePukeStatusEffect!,
-                    ref _rottenProduceIcon);
-            }
+            if (_rottenProducePukeStatusEffect != null && _rottenProducePrefab == null)
+                _rottenProducePrefab = CreateGeneratedItem(objectDb, SpoilageDefaults.RottenProducePrefabName, 50, .3f);
+            if (_rottenFoodPukeStatusEffect != null && _rottenFoodPrefab == null)
+                _rottenFoodPrefab = CreateGeneratedItem(objectDb, SpoilageDefaults.RottenFoodPrefabName, 20, .5f);
+            if (_iceboxPrefab == null && ZNetScene.instance != null)
+                _iceboxPrefab = CreateIcebox(ZNetScene.instance);
 
-            if ((object?)_rottenFoodPukeStatusEffect != null)
-            {
-                _rottenFoodPrefab = AliveOrNull(_rottenFoodPrefab) ?? CreateGeneratedItem(
-                    objectDb, SpoilageDefaults.RottenFoodPrefabName,
-                    RottenFoodSourcePrefabName,
-                    RottenFoodNameToken,
-                    RottenFoodDescriptionToken,
-                    _rottenFoodPukeStatusEffect!,
-                    ref _rottenFoodIcon);
-            }
-
-            _iceboxPrefab = AliveOrNull(_iceboxPrefab) ?? CreateIcebox();
             RefreshConfiguredContent();
             RegisterItem(objectDb, _rottenProducePrefab, _rottenProducePukeStatusEffect);
             RegisterItem(objectDb, _rottenFoodPrefab, _rottenFoodPukeStatusEffect);
             if (_iceboxPrefab != null && ZNetScene.instance != null)
                 RegisterScenePrefab(ZNetScene.instance, _iceboxPrefab);
-
-            RefreshIceboxBuildContent();
+            // A custom construction recipe may itself reference one of the registered items.
+            RefreshIceboxConfiguredContent();
         }
         catch (Exception ex)
         {
-            LogProblemOnce(
-                "native-content",
-                $"Could not register FineDining native content: {ex}");
+            LogProblemOnce("native-content", $"Could not register FineDining native content: {ex}");
         }
-        finally { _registering = false; }
+        finally
+        {
+            _registering = false;
+            if (_iceboxPrefab != null && _rottenProducePrefab != null && _rottenFoodPrefab != null)
+                UnloadContent();
+        }
     }
 
     internal static void RefreshConfiguredContent()
     {
-        try
-        {
-            if ((object?)AliveOrNull(_rottenProducePrefab) != null &&
-                (object?)AliveOrNull(_rottenProducePukeStatusEffect) != null)
-            {
-                ConfigureGeneratedItem(
-                    _rottenProducePrefab!,
-                    SpoilageDefaults.RottenProducePrefabName,
-                    RottenProduceNameToken,
-                    RottenProduceDescriptionToken,
-                    _rottenProducePukeStatusEffect!,
-                    ref _rottenProduceIcon);
-            }
-
-            if ((object?)AliveOrNull(_rottenFoodPrefab) != null &&
-                (object?)AliveOrNull(_rottenFoodPukeStatusEffect) != null)
-            {
-                ConfigureGeneratedItem(
-                    _rottenFoodPrefab!,
-                    SpoilageDefaults.RottenFoodPrefabName,
-                    RottenFoodNameToken,
-                    RottenFoodDescriptionToken,
-                    _rottenFoodPukeStatusEffect!,
-                    ref _rottenFoodIcon);
-            }
-
-            RefreshIceboxConfiguredContentCore();
-        }
-        catch (Exception ex)
-        {
-            LogProblemOnce(
-                "native-refresh",
-                $"Could not refresh FineDining custom content: {ex}");
-        }
+        // ObjectDB can be rebuilt without recreating the persistent prototypes.
+        ConfigureGeneratedItem(_rottenProducePrefab, RottenProduceNameToken, RottenProduceDescriptionToken,
+            _rottenProducePukeStatusEffect);
+        ConfigureGeneratedItem(_rottenFoodPrefab, RottenFoodNameToken, RottenFoodDescriptionToken,
+            _rottenFoodPukeStatusEffect);
     }
 
     internal static void RefreshIceboxConfiguredContent()
     {
         try
         {
-            RefreshIceboxConfiguredContentCore();
+            if (_iceboxPrefab != null)
+            {
+                ConfigureIceboxPrefab(_iceboxPrefab);
+                RefreshIceboxBuildContent();
+            }
+            IceboxSubsystem.ApplyStoredRecipesToLoadedIceboxes();
         }
         catch (Exception ex)
         {
@@ -230,17 +165,6 @@ internal static class GeneratedPrefabRegistry
                 "native-icebox-refresh",
                 $"Could not refresh FineDining Icebox content: {ex}");
         }
-    }
-
-    private static void RefreshIceboxConfiguredContentCore()
-    {
-        if ((object?)AliveOrNull(_iceboxPrefab) != null)
-        {
-            ConfigureIceboxPrefab(_iceboxPrefab!);
-            RefreshIceboxBuildContent();
-        }
-
-        IceboxSubsystem.ApplyStoredRecipesToLoadedIceboxes();
     }
 
     internal static bool IsGeneratedReplacementPrefabName(string? prefabName)
@@ -310,16 +234,7 @@ internal static class GeneratedPrefabRegistry
         return ready;
     }
 
-    internal static Sprite? GetIceboxIcon()
-    {
-        Sprite? icon = AliveOrNull(_iceboxIcon);
-        if ((object?)icon != null)
-        {
-            return icon;
-        }
-
-        return AliveOrNull(_iceboxPrefab)?.GetComponent<Piece>()?.m_icon;
-    }
+    internal static Sprite? GetIceboxIcon() => AliveOrNull(_iceboxPrefab)?.GetComponent<Piece>()?.m_icon;
 
     private static SE_Puke? CreatePukeStatusEffect(ObjectDB db, string statusEffectName, float durationSeconds)
     {
@@ -341,76 +256,136 @@ internal static class GeneratedPrefabRegistry
         return clone;
     }
 
-    private static GameObject? CreateGeneratedItem(
-        ObjectDB db,
-        string prefabName,
-        string sourcePrefabName,
-        string nameToken,
-        string descriptionToken,
-        SE_Puke consumeStatusEffect,
-        ref Sprite? storedIcon)
+    private static bool Headless => SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null ||
+                                    (ZNet.instance != null && ZNet.instance.IsDedicated());
+
+    private static T Load<T>(string address) where T : UnityEngine.Object
     {
-        GameObject? source = FindItemPrefab(db, sourcePrefabName);
-        if (source == null) return null;
+        if (_content == null)
+        {
+            using Stream stream = typeof(GeneratedPrefabRegistry).Assembly.GetManifestResourceStream("FineDining.Content")
+                ?? throw new InvalidDataException("Missing FineDining content bundle.");
+            using BinaryReader reader = new(stream);
+            _content = AssetBundle.LoadFromMemory(reader.ReadBytes(checked((int)stream.Length)));
+            if (_content == null) throw new InvalidDataException("Invalid FineDining content bundle.");
+        }
+        T asset = _content.LoadAsset<T>(address);
+        if (asset == null) throw new InvalidDataException("Missing FineDining asset: " + address);
+        return asset;
+    }
+
+    private static void UnloadContent()
+    {
+        // Prototypes and live instances keep references to their meshes, materials and sprites.
+        if (_content != null) _content.Unload(false);
+        _content = null;
+    }
+
+    private static GameObject InstantiateContent(string prefabName)
+    {
+        GameObject source = Load<GameObject>(prefabName.ToLowerInvariant() + (Headless ? "_server" : ""));
+        if (source.name != prefabName) throw new InvalidDataException("Incorrect prefab identity for " + prefabName);
+        // Awake must wait for the actual world instance, including components added below.
+        GameObject prefab = UnityEngine.Object.Instantiate(source, EnsurePrefabRoot().transform);
+        prefab.name = prefabName;
+        return prefab;
+    }
+
+    private static GameObject? CreateGeneratedItem(ObjectDB db, string prefabName, int stack, float weight)
+    {
         if (db.GetItemPrefab(prefabName) != null || ZNetScene.instance?.GetPrefab(prefabName) != null)
         {
             LogProblemOnce("item-collision:" + prefabName, "Prefab name/hash occupied: " + prefabName);
             return null;
         }
-        GameObject prefab = UnityEngine.Object.Instantiate(source, EnsurePrefabRoot().transform);
-        prefab.name = prefabName;
-        if (prefab.GetComponent<ItemDrop>() == null || prefab.GetComponent<ZNetView>() == null)
-        {
-            UnityEngine.Object.Destroy(prefab);
-            LogProblemOnce("item-shape:" + prefabName, "Item source is not a complete network prefab: " + sourcePrefabName);
-            return null;
-        }
+
+        GameObject? prefab = null;
         try
         {
-            ConfigureGeneratedItem(
-                prefab,
-                prefabName,
-                nameToken,
-                descriptionToken,
-                consumeStatusEffect,
-                ref storedIcon);
+            Sprite icon = Load<Sprite>(prefabName.ToLowerInvariant() + "_icon");
+            icon.name = prefabName + "_Icon";
+            prefab = InstantiateContent(prefabName);
+            if (!prefab.GetComponent<Rigidbody>() || !prefab.GetComponentInChildren<BoxCollider>(true) ||
+                prefab.GetComponent<ZNetView>() || prefab.GetComponent<ItemDrop>() || prefab.GetComponent<ZSyncTransform>())
+                throw new InvalidDataException("Expected an unregistered physics root.");
+            var view = prefab.AddComponent<ZNetView>();
+            view.m_persistent = true;
+            view.m_type = ZDO.ObjectType.Default;
+            prefab.AddComponent<ZSyncTransform>();
+            var drop = prefab.AddComponent<ItemDrop>();
+            drop.m_itemData = new ItemDrop.ItemData
+            {
+                m_dropPrefab = prefab,
+                m_worldLevel = 0,
+                m_shared = new ItemDrop.ItemData.SharedData
+                {
+                    m_weight = weight,
+                    m_maxStackSize = stack,
+                    m_icons = new[] { icon },
+                    m_variants = 1,
+                    m_attackForce = 50f,
+                    m_attack = new Attack(),
+                    m_secondaryAttack = new Attack()
+                }
+            };
             return prefab;
         }
-        catch
+        catch (Exception ex)
         {
-            UnityEngine.Object.Destroy(prefab);
-            throw;
+            if (prefab != null) UnityEngine.Object.Destroy(prefab);
+            LogProblemOnce("item-shape:" + prefabName, $"Could not prepare {prefabName}: {ex}");
+            return null;
         }
     }
 
-    private static GameObject? CreateIcebox()
+    private static EffectList Effects(ZNetScene scene, params string[] names)
     {
-        ZNetScene? scene = ZNetScene.instance;
-        GameObject? source = scene?.GetPrefab(IceboxSourcePrefabName);
-        if (source == null) return null;
-        if (scene!.GetPrefab(IceboxSubsystem.PrefabName) != null)
+        return new EffectList
+        {
+            m_effectPrefabs = names.Select(name => scene.GetPrefab(name)).Where(fx => fx != null)
+                .Select(fx => new EffectList.EffectData { m_prefab = fx, m_childTransform = "" }).ToArray()
+        };
+    }
+
+    private static GameObject? CreateIcebox(ZNetScene scene)
+    {
+        if (scene.GetPrefab(IceboxSubsystem.PrefabName) != null)
         {
             LogProblemOnce("piece-collision", "Icebox prefab name/hash is occupied.");
             return null;
         }
-        GameObject prefab = UnityEngine.Object.Instantiate(source, EnsurePrefabRoot().transform);
-        prefab.name = IceboxSubsystem.PrefabName;
-        if (prefab.GetComponent<Piece>() == null || prefab.GetComponent<Container>() == null ||
-            prefab.GetComponent<WearNTear>() == null || prefab.GetComponent<ZNetView>() == null)
-        {
-            UnityEngine.Object.Destroy(prefab);
-            LogProblemOnce("icebox-shape", "Icebox source is missing required components.");
-            return null;
-        }
+
+        GameObject? prefab = null;
         try
         {
-            ConfigureIceboxPrefab(prefab);
+            prefab = InstantiateContent(IceboxSubsystem.PrefabName);
+            var piece = prefab.GetComponent<Piece>();
+            var container = prefab.GetComponent<Container>();
+            var wear = prefab.GetComponent<WearNTear>();
+            if (!piece || !piece.m_icon || !container || !container.m_open || !container.m_closed ||
+                !wear || !wear.m_snow || !prefab.GetComponent<ZNetView>() || !prefab.GetComponentInChildren<MeshCollider>(true))
+                throw new InvalidDataException("Incomplete Icebox prefab.");
+            piece.m_placeEffect = Effects(scene, "vfx_Place_chest", "sfx_build_hammer_wood");
+            container.m_openEffects = Effects(scene, "sfx_chest_open");
+            container.m_closeEffects = Effects(scene, "sfx_chest_close");
+            wear.m_hitEffect = Effects(scene, "vfx_SawDust");
+            wear.m_destroyedEffect = Effects(scene, "vfx_SawDust", "sfx_wood_destroyed");
+            if (!Headless)
+            {
+                container.m_bkg = Resources.FindObjectsOfTypeAll<Sprite>().FirstOrDefault(s => s && s.name == "chest_blue_bkg");
+                var mist = prefab.transform.Find("New/ColdMist")?.GetComponent<ParticleSystem>();
+                if (mist)
+                    container.m_open.AddComponent<IceboxMist>().Source = mist;
+                else
+                    LogProblemOnce("icebox-mist", "Icebox mist is missing. The container will work without it.");
+            }
             return prefab;
         }
-        catch
+        catch (Exception ex)
         {
-            UnityEngine.Object.Destroy(prefab);
-            throw;
+            if (prefab != null) UnityEngine.Object.Destroy(prefab);
+            LogProblemOnce("icebox-shape", $"Could not prepare Icebox: {ex}");
+            return null;
         }
     }
 
@@ -474,207 +449,42 @@ internal static class GeneratedPrefabRegistry
         return AliveOrNull(drop?.m_itemData?.m_shared?.m_buildPieces);
     }
 
-    private static void ConfigureGeneratedItem(
-        GameObject prefab,
-        string prefabName,
-        string nameToken,
-        string descriptionToken,
-        SE_Puke consumeStatusEffect,
-        ref Sprite? storedIcon)
+    private static void ConfigureGeneratedItem(GameObject? prefab, string nameToken,
+        string descriptionToken, SE_Puke? consumeStatusEffect)
     {
-        ItemDrop? itemDrop = prefab.GetComponent<ItemDrop>();
-        if ((object?)itemDrop == null)
-        {
-            LogProblemOnce("itemdrop:" + prefabName, $"Generated prefab '{prefabName}' has no ItemDrop component.");
-            return;
-        }
-
-        ItemDrop.ItemData.SharedData currentShared = GetConfiguredSharedData(itemDrop!, prefabName);
-        if (!IsConfiguredGeneratedSharedData(currentShared, nameToken, consumeStatusEffect))
-        {
-            ItemDrop.ItemData independentItemData = itemDrop.m_itemData.Clone();
-            ItemDrop.ItemData.SharedData shared = CloneSharedData(currentShared);
-            SanitizeAsRottenConsumable(shared, nameToken, descriptionToken, consumeStatusEffect);
-            independentItemData.m_shared = shared;
-            itemDrop.m_itemData = independentItemData;
-        }
-        else
-        {
-            SanitizeAsRottenConsumable(
-                itemDrop.m_itemData.m_shared,
-                nameToken,
-                descriptionToken,
-                consumeStatusEffect);
-        }
-
-        itemDrop.m_itemData.m_stack = 1;
-        itemDrop.m_itemData.m_quality = 1;
-        itemDrop.m_itemData.m_variant = 0;
-        itemDrop.m_itemData.m_crafterID = 0L;
-        itemDrop.m_itemData.m_crafterName = string.Empty;
-        itemDrop.m_itemData.m_customData.Clear();
-        itemDrop.m_itemData.m_equipped = false;
-        itemDrop.m_itemData.m_dropPrefab = prefab;
-
-        storedIcon ??= itemDrop.m_itemData.m_shared.m_icons?.FirstOrDefault();
-        Material? rottenMaterial = ResolveMaterial(RottenMaterialName, ref _rottenMaterial);
-        if ((object?)rottenMaterial == null)
-        {
-            LogProblemOnce(
-                "material:" + RottenMaterialName,
-                $"Material '{RottenMaterialName}' was not found; generated rotten items use their source visuals.");
-            return;
-        }
-
-        ApplyMaterialOverride(prefab, rottenMaterial!);
-        TryApplyRenderedItemIcon(prefab, itemDrop, prefabName, ref storedIcon);
-    }
-
-    private static bool IsConfiguredGeneratedSharedData(
-        ItemDrop.ItemData.SharedData? shared,
-        string expectedNameToken,
-        SE_Puke consumeStatusEffect)
-    {
-        return shared != null &&
-               shared.m_itemType == ItemDrop.ItemData.ItemType.Consumable &&
-               string.Equals(shared.m_name, expectedNameToken, StringComparison.Ordinal) &&
-               shared.m_appendToolTip == null &&
-               ReferenceEquals(shared.m_consumeStatusEffect, consumeStatusEffect);
-    }
-
-    private static ItemDrop.ItemData.SharedData GetConfiguredSharedData(ItemDrop itemDrop, string prefabName)
-    {
-        if (itemDrop.m_itemData?.m_shared == null)
-        {
-            LogProblemOnce("shared:" + prefabName, $"Generated prefab '{prefabName}' has no item SharedData.");
-            itemDrop.m_itemData ??= new ItemDrop.ItemData();
-            itemDrop.m_itemData.m_shared = new ItemDrop.ItemData.SharedData();
-        }
-
-        return itemDrop.m_itemData.m_shared;
-    }
-
-    private static void SanitizeAsRottenConsumable(
-        ItemDrop.ItemData.SharedData shared,
-        string nameToken,
-        string descriptionToken,
-        SE_Puke consumeStatusEffect)
-    {
+        if (prefab == null || consumeStatusEffect == null) return;
+        var data = prefab.GetComponent<ItemDrop>().m_itemData;
+        data.m_dropPrefab = prefab;
+        data.m_stack = data.m_quality = 1;
+        data.m_variant = 0;
+        data.m_crafterID = 0L;
+        data.m_crafterName = string.Empty;
+        data.m_customData.Clear();
+        data.m_equipped = false;
+        var shared = data.m_shared;
         shared.m_name = nameToken;
         shared.m_description = descriptionToken;
-        shared.m_subtitle = string.Empty;
-        shared.m_dlc = string.Empty;
         shared.m_itemType = ItemDrop.ItemData.ItemType.Consumable;
-        shared.m_attachOverride = ItemDrop.ItemData.ItemType.None;
-        shared.m_buildPieces = null;
-        shared.m_questItem = false;
         shared.m_autoStack = true;
         shared.m_maxQuality = 1;
-        shared.m_scaleByQuality = 0f;
-        shared.m_scaleWeightByQuality = 0f;
-        shared.m_value = 0;
         shared.m_useDurability = false;
-        shared.m_destroyBroken = false;
-        shared.m_canBeReparied = false;
-        shared.m_maxDurability = 0f;
-        shared.m_durabilityPerLevel = 0f;
-        shared.m_useDurabilityDrain = 0f;
-        shared.m_durabilityDrain = 0f;
-        shared.m_setName = string.Empty;
-        shared.m_setSize = 0;
-        shared.m_setStatusEffect = null;
-        shared.m_equipStatusEffect = null;
+        shared.m_destroyBroken = shared.m_canBeReparied = false;
+        shared.m_maxDurability = shared.m_durabilityPerLevel = shared.m_useDurabilityDrain = 0f;
         shared.m_consumeStatusEffect = consumeStatusEffect;
         shared.m_appendToolTip = null;
-        shared.m_food = 0f;
-        shared.m_foodStamina = 0f;
-        shared.m_foodEitr = 0f;
-        shared.m_foodBurnTime = 0f;
-        shared.m_foodRegen = 0f;
-        shared.m_isDrink = false;
-        shared.m_eitrRegenModifier = 0f;
-        shared.m_movementModifier = 0f;
-        shared.m_homeItemsStaminaModifier = 0f;
-        shared.m_heatResistanceModifier = 0f;
-        shared.m_jumpStaminaModifier = 0f;
-        shared.m_attackStaminaModifier = 0f;
-        shared.m_blockStaminaModifier = 0f;
-        shared.m_dodgeStaminaModifier = 0f;
-        shared.m_swimStaminaModifier = 0f;
-        shared.m_sneakStaminaModifier = 0f;
-        shared.m_runStaminaModifier = 0f;
-
-        if (shared.m_maxStackSize < 1)
-        {
-            shared.m_maxStackSize = 1;
-        }
-
-        shared.m_icons ??= Array.Empty<Sprite>();
-        shared.m_variants = shared.m_icons.Length > 0 ? 1 : 0;
-    }
-
-    private static ItemDrop.ItemData.SharedData CloneSharedData(ItemDrop.ItemData.SharedData? source)
-    {
-        ItemDrop.ItemData.SharedData clone;
-        try
-        {
-            clone = source != null && MemberwiseCloneMethod != null
-                ? (ItemDrop.ItemData.SharedData)MemberwiseCloneMethod.Invoke(source, null)
-                : new ItemDrop.ItemData.SharedData();
-        }
-        catch (Exception ex)
-        {
-            FineDiningPlugin.Log.LogDebug($"Could not copy generated item SharedData; using safe defaults: {ex.Message}");
-            clone = new ItemDrop.ItemData.SharedData();
-        }
-
-        clone.m_icons = source?.m_icons?.ToArray() ?? Array.Empty<Sprite>();
-        clone.m_helmetHairSettings = source?.m_helmetHairSettings != null
-            ? new List<ItemDrop.ItemData.HelmetHairSettings>(source.m_helmetHairSettings)
-            : new List<ItemDrop.ItemData.HelmetHairSettings>();
-        clone.m_helmetBeardSettings = source?.m_helmetBeardSettings != null
-            ? new List<ItemDrop.ItemData.HelmetHairSettings>(source.m_helmetBeardSettings)
-            : new List<ItemDrop.ItemData.HelmetHairSettings>();
-        clone.m_damageModifiers = source?.m_damageModifiers != null
-            ? new List<HitData.DamageModPair>(source.m_damageModifiers)
-            : new List<HitData.DamageModPair>();
-        clone.m_itemStandOffsets = source?.m_itemStandOffsets != null
-            ? new List<ItemStand.OrientationSettings>(source.m_itemStandOffsets)
-            : new List<ItemStand.OrientationSettings>();
-        return clone;
+        shared.m_food = shared.m_foodStamina = shared.m_foodEitr = shared.m_foodBurnTime = shared.m_foodRegen = 0f;
     }
 
     private static void ConfigureIceboxPrefab(GameObject prefab)
     {
-        Piece? piece = prefab.GetComponent<Piece>();
-        Container? container = prefab.GetComponent<Container>();
-        WearNTear? wearNTear = prefab.GetComponent<WearNTear>();
-        if ((object?)piece == null || (object?)container == null || (object?)wearNTear == null)
-        {
-            LogProblemOnce("icebox-components", $"Generated prefab '{IceboxSubsystem.PrefabName}' is missing a required component.");
-            return;
-        }
-
-        piece!.m_name = IceboxNameToken;
+        var piece = prefab.GetComponent<Piece>();
+        var container = prefab.GetComponent<Container>();
+        piece.m_name = IceboxNameToken;
         piece.m_description = IceboxDescriptionToken;
         piece.m_category = Piece.PieceCategory.Misc;
-        container!.m_name = IceboxNameToken;
+        container.m_name = IceboxNameToken;
         container.m_width = IceboxSubsystem.StorageColumns;
         container.m_height = IceboxSubsystem.StorageRows;
-        wearNTear!.m_health = IceboxHealth;
-
-        _iceboxIcon ??= piece.m_icon;
-        Material? material = ResolveMaterial(IceboxMaterialName, ref _iceboxMaterial);
-        if ((object?)material == null)
-        {
-            LogProblemOnce(
-                "material:" + IceboxMaterialName,
-                $"Material '{IceboxMaterialName}' was not found; '{IceboxSubsystem.PrefabName}' uses the source chest visuals.");
-            return;
-        }
-
-        ApplyMaterialOverride(prefab, material!);
-        TryApplyRenderedPieceIcon(prefab, piece, ref _iceboxIcon);
     }
 
     private static void RefreshIceboxBuildContent()
@@ -687,7 +497,9 @@ internal static class GeneratedPrefabRegistry
             return;
         }
 
-        if (!IceboxSubsystem.TryCreateRequirements(
+        // Missing construction dependencies must not prevent an existing ZDO from loading.
+        piece!.m_craftingStation = ZNetScene.instance?.GetPrefab("piece_workbench")?.GetComponent<CraftingStation>();
+        if (piece.m_craftingStation == null || !IceboxSubsystem.TryCreateRequirements(
                 objectDb!,
                 IceboxSubsystem.Recipe,
                 out Piece.Requirement[] requirements))
@@ -751,121 +563,6 @@ internal static class GeneratedPrefabRegistry
         GameObject? managed = AliveOrNull(ZNetScene.instance?.GetPrefab(prefabName));
         return managed != null && string.Equals(managed.name, prefabName, StringComparison.Ordinal) &&
                managed.GetComponent<ItemDrop>() != null ? managed : null;
-    }
-
-    private static void TryApplyRenderedItemIcon(
-        GameObject prefab,
-        ItemDrop itemDrop,
-        string prefabName,
-        ref Sprite? storedIcon)
-    {
-        if (RenderedIcons.Contains(prefabName))
-        {
-            Sprite? current = AliveOrNull(storedIcon);
-            if ((object?)current != null)
-            {
-                itemDrop.m_itemData.m_shared.m_icons = new[] { current! };
-                itemDrop.m_itemData.m_variant = 0;
-            }
-
-            return;
-        }
-
-        Sprite? rendered = RenderGeneratedIcon(prefab, prefabName + "_Icon");
-        if ((object?)rendered == null)
-        {
-            return;
-        }
-
-        storedIcon = rendered;
-        itemDrop.m_itemData.m_shared.m_icons = new[] { rendered! };
-        itemDrop.m_itemData.m_variant = 0;
-        itemDrop.m_itemData.m_shared.m_variants = 1;
-        RenderedIcons.Add(prefabName);
-    }
-
-    private static void TryApplyRenderedPieceIcon(GameObject prefab, Piece piece, ref Sprite? storedIcon)
-    {
-        if (RenderedIcons.Contains(IceboxSubsystem.PrefabName))
-        {
-            Sprite? current = AliveOrNull(storedIcon);
-            if ((object?)current != null)
-            {
-                piece.m_icon = current;
-            }
-
-            return;
-        }
-
-        Sprite? rendered = RenderGeneratedIcon(prefab, IceboxSubsystem.PrefabName + "_Icon");
-        if ((object?)rendered == null)
-        {
-            return;
-        }
-
-        storedIcon = rendered;
-        piece.m_icon = rendered;
-        RenderedIcons.Add(IceboxSubsystem.PrefabName);
-    }
-
-    private static Sprite? RenderGeneratedIcon(GameObject prefab, string iconName)
-    {
-        Sprite? icon = GeneratedIconRenderer.Render(prefab, iconName);
-        if (icon != null) OwnedIcons.Add(icon);
-        return icon;
-    }
-
-    private static Material? ResolveMaterial(string materialName, ref Material? cached)
-    {
-        cached = AliveOrNull(cached);
-        if ((object?)cached != null)
-        {
-            return cached;
-        }
-
-        // Search once per content notification, including misses. Retain only the two
-        // borrowed materials, not an array holding every loaded game material alive.
-        if (!_materialsSearched)
-        {
-            _materialsSearched = true;
-            foreach (Material material in Resources.FindObjectsOfTypeAll<Material>())
-            {
-                if (material == null) continue;
-                string name = NormalizeMaterialName(material.name);
-                if (_iceboxMaterial == null && name.Equals(IceboxMaterialName, StringComparison.OrdinalIgnoreCase))
-                    _iceboxMaterial = material;
-                if (_rottenMaterial == null && name.Equals(RottenMaterialName, StringComparison.OrdinalIgnoreCase))
-                    _rottenMaterial = material;
-            }
-        }
-        return cached;
-    }
-
-    private static void ApplyMaterialOverride(GameObject prefab, Material material)
-    {
-        foreach (Renderer renderer in prefab.GetComponentsInChildren<Renderer>(includeInactive: true))
-        {
-            if ((object?)renderer == null ||
-                renderer.GetType().Name.Equals("ParticleSystemRenderer", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            Material[] current = renderer!.sharedMaterials;
-            if (current.Length == 0 || current.All(existing => ReferenceEquals(existing, material)))
-            {
-                continue;
-            }
-
-            renderer.sharedMaterials = Enumerable.Repeat(material, current.Length).ToArray();
-        }
-    }
-
-    private static string NormalizeMaterialName(string? materialName)
-    {
-        return (materialName ?? string.Empty)
-            .Replace(" (Instance)", string.Empty)
-            .Trim();
     }
 
     private static T? AliveOrNull<T>(T? value) where T : UnityEngine.Object

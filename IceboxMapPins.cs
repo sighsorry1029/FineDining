@@ -556,13 +556,7 @@ internal static class IceboxMapPins
 
         GameObject? prefab = ZNetScene.instance?.GetPrefab(IceboxSubsystem.PrefabHash);
         Piece? piece = prefab != null ? prefab.GetComponent<Piece>() : null;
-        if (piece?.m_icon != null)
-        {
-            return piece.m_icon;
-        }
-
-        GameObject? chest = ZNetScene.instance?.GetPrefab("piece_chest");
-        return chest != null ? chest.GetComponent<Piece>()?.m_icon : null;
+        return piece?.m_icon;
     }
 
     private static void RemoveLocalPin(ZDOID zdoId)

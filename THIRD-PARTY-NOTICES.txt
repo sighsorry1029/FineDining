@@ -60,8 +60,8 @@ Original code is available under MIT-0.
 
 ServerSync
 Bundled into FineDining via ILRepack.
-Pinned local Valheim 1.0.7 compatibility build: valheim-1.0.7-r1.
-Source, hash and changes: Libs/ServerSync-1.0.7.md.
+Pinned local Valheim 1.0.32 compatibility build: valheim-1.0.32-r2.
+Source, hash and changes: Libs/ServerSync-1.0.32.md.
 https://github.com/blaxxun-boop/ServerSync/blob/c57c2aa54e07cdcc7630d6068699ea781622323e/LICENSE.txt
 
 Copyright 2021 Tykea

@@ -102,6 +102,9 @@
         <Reference Include="UnityEngine.CoreModule">
             <HintPath>$(CorlibPath)\UnityEngine.CoreModule.dll</HintPath>
         </Reference>
+        <Reference Include="UnityEngine.ParticleSystemModule">
+            <HintPath>$(CorlibPath)\UnityEngine.ParticleSystemModule.dll</HintPath>
+        </Reference>
         <Reference Include="UnityEngine.PhysicsModule">
             <HintPath>$(CorlibPath)\UnityEngine.PhysicsModule.dll</HintPath>
         </Reference>
@@ -134,7 +137,7 @@
         </Reference>
     </ItemGroup>
     <ItemGroup>
-        <Compile Include="**\*.cs" Exclude="bin\**;obj\**;tests\**;tools\**"/>
+        <Compile Include="**\*.cs" Exclude="bin\**;obj\**;tests\**;tools\**;GameTest\**"/>
     </ItemGroup>
     <ItemGroup>
         <Content Include=".gitignore"/>
@@ -148,6 +151,9 @@
         <Content Include="Thunderstore\icon.png"/>
         <Content Include="Thunderstore\manifest.json"/>
         <Content Include="THIRD-PARTY-NOTICES.txt"/>
+        <EmbeddedResource Include="assets\fd_content">
+            <LogicalName>FineDining.Content</LogicalName>
+        </EmbeddedResource>
         <EmbeddedResource Include="Resources\Defaults\Spoilage.yml"/>
         <EmbeddedResource Include="Resources\Defaults\ResourceMap.yml"/>
         <EmbeddedResource Include="Resources\UI\FullCourseIcon.png"/>

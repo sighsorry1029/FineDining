@@ -309,7 +309,7 @@ internal static class CookingStationAutoPopSystem
         character.RaiseSkill(skill, vanillaAmount);
     }
 
-    internal static void PrepareAdd(
+    internal static (int Slot, float SkillFactor, string? Output) PrepareAdd(
         CookingStation station,
         long sender,
         string itemName)
@@ -320,18 +320,47 @@ internal static class CookingStationAutoPopSystem
         if (nview == null || !nview.IsOwner() || zdo == null || slot < 0)
         {
             DiscardPendingPlan(station, sender);
-            return;
+            return default;
         }
 
         // Any vanilla add invalidates a stale plan on the reused slot.
         ClearPlan(station, slot);
-        if (TryTakePendingPlan(
-                station,
-                sender,
-                itemName,
-                out CookingStationSlotPlan plan))
+        if (TryTakePendingPlan(station, sender, itemName, out PendingOwnerPlan pending)
+            && WritePlan(station, slot, pending.Plan))
         {
-            WritePlan(station, slot, plan);
+            return (slot, pending.SkillFactor, pending.Plan.ExpectedOutput);
+        }
+
+        return default;
+    }
+
+    internal static void ApplyCookingTimeReduction(
+        CookingStation station, long sender, string itemName,
+        (int Slot, float SkillFactor, string? Output) insertion)
+    {
+        if (insertion.SkillFactor <= 0f) return;
+        int percent = DietConfig.GetCookingStationTimeReductionAtMaxCooking();
+        if (percent <= 0) return;
+
+        int slot = insertion.Slot;
+        ZDO? zdo = GetOwnedSlotZdo(station, slot);
+        string key = "slot" + slot;
+        if (zdo == null || zdo.GetString(key) != itemName
+            || zdo.GetLong(ZDOVars.s_playerID + slot) != sender
+            || zdo.GetInt("slotstatus" + slot, -1) != StatusNotDone
+            || zdo.GetFloat(key, float.NaN) != 0f)
+        {
+            return;
+        }
+
+        // Vanilla adds at zero and uses the same clock for done (T) and burnt (2T).
+        // Advancing only this new slot keeps the full collection window and the HUD.
+        var conversion = FindInputConversion(station, itemName, requireCookingMatch: true);
+        if (conversion?.m_to != null && conversion.m_to.gameObject.name == insertion.Output
+            && FoodIdentity.IsDirectlyEdible(conversion.m_to.m_itemData)
+            && conversion.m_cookTime > 0f && !float.IsInfinity(conversion.m_cookTime))
+        {
+            zdo.Set(key, conversion.m_cookTime * (insertion.SkillFactor * (percent / 100f)));
         }
     }
 
@@ -622,7 +651,7 @@ internal static class CookingStationAutoPopSystem
         }
 
         pending.BySender[sender] = new PendingOwnerPlan(
-            itemName,
+            skillFactor,
             plan,
             Time.unscaledTime);
     }
@@ -631,7 +660,7 @@ internal static class CookingStationAutoPopSystem
         CookingStation station,
         long sender,
         string itemName,
-        out CookingStationSlotPlan plan)
+        out PendingOwnerPlan plan)
     {
         plan = default;
         if (!_ownerPendingPlans.TryGetValue(station, out OwnerPendingPlans pending)
@@ -643,14 +672,14 @@ internal static class CookingStationAutoPopSystem
         pending.BySender.Remove(sender);
         if (Time.unscaledTime - queued.StartedAt > PendingPlanTimeoutSeconds
             || !string.Equals(
-                queued.ExpectedInput,
+                queued.Plan.ExpectedInput,
                 itemName,
                 StringComparison.Ordinal))
         {
             return false;
         }
 
-        plan = queued.Plan;
+        plan = queued;
         return true;
     }
 
@@ -863,7 +892,8 @@ internal static class CookingStationAutoPopSystem
 
     private static CookingStation.ItemConversion? FindInputConversion(
         CookingStation station,
-        string itemName)
+        string itemName,
+        bool requireCookingMatch = false)
     {
         if (station.m_conversion == null)
         {
@@ -876,6 +906,12 @@ internal static class CookingStationAutoPopSystem
                 && conversion.m_from.gameObject.name == itemName)
             {
                 return conversion;
+            }
+
+            // GetItemConversion stops at the first input OR output match.
+            if (requireCookingMatch && conversion?.m_to != null && conversion.m_to.gameObject.name == itemName)
+            {
+                return null;
             }
         }
 
@@ -1016,16 +1052,16 @@ internal static class CookingStationAutoPopSystem
     private readonly struct PendingOwnerPlan
     {
         internal PendingOwnerPlan(
-            string expectedInput,
+            float skillFactor,
             CookingStationSlotPlan plan,
             float startedAt)
         {
-            ExpectedInput = expectedInput;
+            SkillFactor = skillFactor;
             Plan = plan;
             StartedAt = startedAt;
         }
 
-        internal string ExpectedInput { get; }
+        internal float SkillFactor { get; }
         internal CookingStationSlotPlan Plan { get; }
         internal float StartedAt { get; }
     }
@@ -1145,12 +1181,22 @@ internal static class CookingStationSlotPlanPatch
     private static void Prefix(
         CookingStation __instance,
         long sender,
-        string itemName)
+        string itemName,
+        out (int Slot, float SkillFactor, string? Output) __state)
     {
-        CookingStationAutoPopSystem.PrepareAdd(
-            __instance,
-            sender,
-            itemName);
+        __state = CookingStationAutoPopSystem.PrepareAdd(__instance, sender, itemName);
+    }
+
+    [HarmonyPostfix]
+    private static void Postfix(
+        CookingStation __instance,
+        long sender,
+        string itemName,
+        bool __runOriginal,
+        (int Slot, float SkillFactor, string? Output) __state)
+    {
+        if (__runOriginal)
+            CookingStationAutoPopSystem.ApplyCookingTimeReduction(__instance, sender, itemName, __state);
     }
 }
 
