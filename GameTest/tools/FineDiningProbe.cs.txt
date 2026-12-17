@@ -174,6 +174,14 @@ internal static class FineDiningProbe
                 r.sharedMaterial.shader.name=="FineDining/ColdStore" && r.sharedMaterial.mainTexture), "Material on " + name);
             if (name == Box)
             {
+                if (graphics)
+                {
+                    var steel = visuals[0].sharedMaterial;
+                    var flow = steel.GetTexture("_Flow") as Texture2D;
+                    Require(visuals.All(r=>r.sharedMaterial==steel) && steel.IsKeywordEnabled("_ICEBOX")
+                        && flow && flow.format==TextureFormat.RGBA32 && flow.mipmapCount>1, "Shared crystal flow material");
+                    SmokeHost.Log($"CRYSTAL shared {flow.width}x{flow.height} {flow.format} mips={flow.mipmapCount}");
+                }
                 var envelope = ((MeshCollider)col).sharedMesh;
                 Require(envelope.isReadable && envelope.triangles.Length==84*3,
                     "Runtime NavMesh can read the Icebox collision envelope");
@@ -441,7 +449,8 @@ internal static class FineDiningProbe
     // frames directly to the manager's encoder so each run keeps just the final clip.
     static IEnumerator Film(Container box, string folder)
     {
-        const int width=1620, height=1080, fps=30, frames=8*fps;
+        const int width=1620, height=1080, fps=30, frames=15*fps;
+        const int open=10*fps, close=13*fps;
         var ffmpeg = Path.GetFullPath(Path.Combine(folder, @"..\..\..\..\ValheimTestManager\tools\ffmpeg\ffmpeg.exe"));
         if (!File.Exists(ffmpeg)) throw new FileNotFoundException(ffmpeg);
         using var shot = new Shot(width,height);
@@ -450,9 +459,9 @@ internal static class FineDiningProbe
             WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden, RedirectStandardInput=true,
             Arguments=$"-hide_banner -loglevel error -n -f rawvideo -pix_fmt rgb24 -s {width}x{height} -r {fps} -i pipe:0 " +
                 "-vf vflip,scale=out_color_matrix=bt709 -an -c:v libx264 -threads 4 -crf 15 -preset fast " +
-                "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -pix_fmt yuv420p -movflags +faststart Icebox-Mist.mp4"
+                "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -pix_fmt yuv420p -movflags +faststart Icebox-Frost.mp4"
         });
-        var focus = box.GetComponentInChildren<Collider>().bounds.center + .135f*Vector3.up;
+        var center = box.GetComponentInChildren<Collider>().bounds.center;
         var buffer = new byte[width*height*3];
         float previous = Time.captureDeltaTime;
         try
@@ -461,17 +470,19 @@ internal static class FineDiningProbe
             var output = encoder.StandardInput.BaseStream;
             for (int i=0; i<frames; i++)
             {
-                if (i==24) box.SetInUse(true);
-                if (i==173) box.SetInUse(false);
+                if (i==open) box.SetInUse(true);
+                if (i==close) box.SetInUse(false);
                 yield return null;
-                // Return to the initial framing for looping previews.
-                float pan = .5f - .5f * Mathf.Cos(2*Mathf.PI*i/(frames-1));
-                var offset = new Vector3(-.29f-.23f*pan,.54f-.055f*pan,1);
-                var pixels = shot.Render(box.gameObject,focus,offset,4.56f);
+                // Hold the first angle for the travelling light, then pull back for the lid.
+                float pan = Mathf.SmoothStep(0,1,(i-7f*fps)/(open-7f*fps));
+                float wide = Mathf.SmoothStep(0,1,1f + (i-open)/(1.65f*fps))
+                           - Mathf.SmoothStep(0,1,(i-close)/(1.9f*fps));
+                var offset = new Vector3(-.29f-.21f*pan,.61f-.13f*pan,1);
+                var pixels = shot.Render(box.gameObject,center + (.135f*wide)*Vector3.up,offset,4.03f+.53f*wide);
                 pixels.GetRawTextureData<byte>().CopyTo(buffer);
                 output.Write(buffer,0,buffer.Length);
-                if (i==40 || i==124)
-                    File.WriteAllBytes(Path.Combine(folder,i==40?"opening.png":"flowing.png"),pixels.EncodeToPNG());
+                if (i==fps || i==open+16 || i==close-12)
+                    File.WriteAllBytes(Path.Combine(folder,i==fps?"frost.png":i==open+16?"opening.png":"flowing.png"),pixels.EncodeToPNG());
             }
         }
         finally
@@ -481,6 +492,6 @@ internal static class FineDiningProbe
             encoder.StandardInput.Close();
         }
         if (!encoder.WaitForExit(30000) || encoder.ExitCode!=0) throw new IOException("Icebox video encoding failed");
-        SmokeHost.Log($"FILM Icebox-Mist.mp4 {width}x{height} {frames} frames at {fps} fps");
+        SmokeHost.Log($"FILM Icebox-Frost.mp4 {width}x{height} {frames} frames at {fps} fps");
     }
 }

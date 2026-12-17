@@ -23,14 +23,27 @@ pwsh -File Tests/IntegrationSmoke.ps1
   chest's collision data in `Assets/Mesh/ironchest.asset` to fit existing placements.
 - The working project defaults to `%LOCALAPPDATA%\FineDining\Unity6000.0.85f2`.
   `-ModelOnly` regenerates the FBX, texture, icon, preview and packed Blender scene for
-  each model in its `Art` directory. Keep manual edits outside this generated directory.
-  `-ReuseModel` imports existing FBX and PNG files there and rebuilds the bundle.
+  each model in its `Art` directory, plus the Icebox flow map. Keep manual edits outside this
+  generated directory. `-ReuseModel` needs those FBX, PNG and RGBA files to rebuild the bundle.
 - [BuildContent.cs](BuildContent.cs) bakes the fixed components and reopens the bundle
   to validate all six prefabs and three sprites before the script copies it into the repo.
   Editor references and game assemblies stay in the working project.
 - The Icebox mist uses a generated 128×128 noise texture and [ColdMist.shader](ColdMist.shader).
   The frost cloud in `Assets/GameObject/fx_frostcloud.prefab` informed the colour palette.
   Rebuild the particles and shader with `-ReuseModel` when the existing art is available.
+
+## Icebox surface
+
+[Icebox.py](Icebox.py) bakes frost into the metal and stores the limits of each exterior
+panel in the second and third UV sets. The shared linear 512×512 map `Art/Icebox-Flow.rgba`
+stores light intensity, distance along the path, distance from the trunk and the growth
+phase of each fork. Regenerate the model when changing the panel layout or these channels.
+
+[ColdStore.shader](ColdStore.shader) bends the paths within each panel while keeping the
+underlying metal still. Forks grow from their junctions and retract from the tips. The
+hinge anchors the clock across both lid positions. From 6 to 20 metres the paths settle
+back into the icon pattern before the moving light fades to a steady glow. Food items
+use the same shader without the Icebox variant.
 
 ## Runtime contracts
 
@@ -72,9 +85,10 @@ Pair decodes the replicated inventory on the dedicated server. A separate, trans
 server-owned box sends the in-use flag to exercise the observing client's lid and mist.
 `collection.png` stages two loose drops on the lid for scale.
 
-To record an eight-second close-up, run the following in a fresh PowerShell session.
-The client sends 240 game frames directly to Valheim Test Manager's FFmpeg. Each run
-stores its silent `Icebox-Mist.mp4` and stills in `GameTest/captures/<run-id>/`.
+To record a fifteen-second close-up, run the following in a fresh PowerShell session.
+The camera stays still for seven seconds before pulling back. The client opens the box
+at ten seconds and closes it at thirteen. It sends 450 frames to Valheim Test Manager's FFmpeg.
+Each run stores its silent `Icebox-Frost.mp4` and stills in `GameTest/captures/<run-id>/`.
 
 ```powershell
 $env:FINEDINING_ICEBOX_VIDEO = '1'

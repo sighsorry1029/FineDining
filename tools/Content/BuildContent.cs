@@ -72,6 +72,13 @@ public static class BuildContent
         mesh.normals = normals;
         if (name == "Envelope") mesh.triangles = source.triangles;
         mesh.RecalculateBounds();
+        if (name == "Body" || name == "Lid")
+        {
+            var span = mesh.uv3;
+            if (span.Length != points.Length || mesh.uv2.Length != points.Length ||
+                mesh.triangles.Count(i => span[i].x > 0) != (name == "Body" ? 24 : 6))
+                throw new InvalidDataException("Expected flow UVs only on the outer Icebox panels");
+        }
         Debug.Log($"{name} size={mesh.bounds.size:F5} centre={mesh.bounds.center:F5} triangles={mesh.triangles.Length/3}");
         if ((mesh.bounds.size - expectedSize).magnitude > .002f || mesh.subMeshCount != 1 ||
             (name != "Envelope" && mesh.uv.Length != mesh.vertexCount))
@@ -152,6 +159,7 @@ public static class BuildContent
         open.transform.localRotation = Quaternion.Euler(-33.192f, 0, 0);
         var pivot = new Vector3(0, .875f, -.448f);
         open.transform.localPosition = pivot - open.transform.localRotation * pivot;
+        steel.SetVector("_Hinge", pivot);
         var storage = root.AddComponent<Container>();
         storage.m_name = "$finedining_icebox";
         storage.m_width = 8;
@@ -192,6 +200,20 @@ public static class BuildContent
         Render(open, lid, steel);
         ColdMist(group);
         AddPrefab(root, false, assets);
+    }
+
+    static Texture2D CrystalFlow()
+    {
+        // Same UVs and bottom-up row order as the Blender atlas. All four
+        // channels carry linear data, including the timing in alpha.
+        const int side = 512;
+        var data = File.ReadAllBytes("Art/Icebox-Flow.rgba");
+        if (data.Length != side * side * 4) throw new InvalidDataException("Icebox flow atlas size");
+        var texture = new Texture2D(side, side, TextureFormat.RGBA32, true, true)
+            { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        texture.SetPixelData(data, 0);
+        texture.Apply(true, true);
+        return Save(texture, "Icebox-Flow.asset");
     }
 
     static Texture2D MistNoise()
@@ -401,6 +423,15 @@ public static class BuildContent
                         piece.m_icon != icon || !wear.m_snow || !go.GetComponentInChildren<MeshCollider>().convex ||
                         !go.GetComponentInChildren<MeshCollider>().sharedMesh.isReadable ||
                         parts.Length != (go == client ? 4 : 1)) throw new InvalidDataException("Icebox contract");
+                    if (go == client)
+                    {
+                        var steel = container.m_closed.GetComponent<MeshRenderer>().sharedMaterial;
+                        var flow = steel.GetTexture("_Flow") as Texture2D;
+                        if (!steel.IsKeywordEnabled("_ICEBOX") || !flow || flow.format != TextureFormat.RGBA32 ||
+                            flow.mipmapCount <= 1 || flow.isDataSRGB || flow.isReadable ||
+                            parts.Any(p => p != wear.m_snow && p.sharedMaterial != steel))
+                            throw new InvalidDataException("Icebox crystal flow");
+                    }
                     var mist = go.GetComponentsInChildren<ParticleSystem>(true);
                     if (mist.Length != (go == client ? 5 : 0) || mist.Sum(p => p.main.maxParticles) > 40 ||
                         mist.Any(p => p.main.playOnAwake || !p.GetComponent<ParticleSystemRenderer>().sharedMaterial.mainTexture) ||
@@ -436,7 +467,8 @@ public static class BuildContent
             paint.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(Texture(name, false));
             if (name == "Icebox")
             {
-                paint.SetFloat("_Steel", 1);
+                paint.EnableKeyword("_ICEBOX");
+                paint.SetTexture("_Flow", CrystalFlow());
                 Icebox(root, model, paint, AssetDatabase.LoadAssetAtPath<Sprite>(icon), assets);
             }
             else Drop(root, model, name, paint, glint, assets);

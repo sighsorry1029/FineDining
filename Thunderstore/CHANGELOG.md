@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Frost now gathers along the Icebox lid, corners and metal trim. Blue light flows across the panels in shifting paths, with smaller branches that grow and recede. The motion settles into a steady glow at a distance.
+- This visual update leaves Icebox storage, spoilage rules and saved items unchanged. Update the server and all clients to FineDining 1.2.1 together.
+
 ## 1.2.0
 
 - Food cooks faster on racks and in ovens as the Cooking skill of the player adding it increases. By default, cooking takes 30% less time at level 50 and 60% less at level 100. You still have the full time to collect cooked food before it burns.
